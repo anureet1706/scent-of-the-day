@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   DEFAULT_CITY, OCCASIONS, backfillWearFormats, displayName, formatLabel, fragranceFormat, fragranceKey, fragranceLabel,
-  normalizeBackup, normalizeCollection, recordSkip,
+  groupWearsByDate, hasWearOnDate, normalizeBackup, normalizeCollection, recordSkip,
 } from '../data.js';
 import { summarizeWears } from '../insights.js';
 import { projectionTier, recommend, replacePick, selectPicks } from '../picks.js';
@@ -108,6 +108,35 @@ const totals = summarizeWears(grisCharnel, migrated, '2026-12-25').mostWorn;
 assert.equal(totals[0].count, 2);
 assert.ok(totals[0].name.endsWith('1 ml decant / 100 ml bottle'));
 console.log('Verified distinct bottle and decant labels, legacy wear backfill, and preserved wear snapshots.');
+
+const backdatedWear = { ...bottleWear, id: 'backdated', date: '2026-12-24', sprays: null, occasion: 'Flight' };
+const firstWear = { ...bottleWear, id: 'first', sprays: 2, occasion: 'Casual', rating: 3, note: 'Morning' };
+const secondWear = { ...bottleWear, id: 'second', sprays: 4, occasion: 'Evening out', rating: 5, note: 'Dinner' };
+const decantWear = { ...oldWear, id: 'decant', sprays: 0, occasion: 'Family' };
+const sameDay = normalizeBackup({ ...initial, wears: [backdatedWear, secondWear, decantWear, firstWear] }).wears;
+assert.equal(sameDay.length, 4);
+assert.deepEqual(sameDay.slice(1).map(({ id, sprays, occasion, rating, note }) => [id, sprays, occasion, rating, note]), [
+  ['second', 4, 'Evening out', 5, 'Dinner'],
+  ['decant', 0, 'Family', null, ''],
+  ['first', 2, 'Casual', 3, 'Morning'],
+]);
+assert.equal(sameDay[0].sprays, null);
+const grouped = groupWearsByDate(sameDay);
+assert.deepEqual(grouped.map(([day, entries]) => [day, entries.map(entry => entry.id)]), [
+  ['2026-12-25', ['second', 'decant', 'first']],
+  ['2026-12-24', ['backdated']],
+]);
+assert.ok(hasWearOnDate(sameDay, bottle.id, '2026-12-25'));
+assert.ok(hasWearOnDate(sameDay, decant.id, '2026-12-25'));
+assert.ok(!hasWearOnDate(sameDay, decant.id, '2026-12-24'));
+assert.ok(hasWearOnDate(sameDay.filter(item => item.id !== 'second'), bottle.id, '2026-12-25'));
+const wearStats = summarizeWears(grisCharnel, sameDay, '2026-12-25');
+assert.equal(wearStats.totalWears, 4);
+assert.equal(wearStats.mostWorn[0].count, 4);
+assert.equal(wearStats.byOccasion.reduce((sum, [, count]) => sum + count, 0), 4);
+assert.equal(wearStats.streak, 2);
+assert.equal(wearStats.calendar.filter(day => day.logged).length, 2);
+console.log('Verified backdated and same-day wear entries, sprays, date grouping, badges, counts, and streaks.');
 
 const originalFetch = globalThis.fetch;
 const deviceCoordinates = { latitude: 43.45164, longitude: -80.49251 };

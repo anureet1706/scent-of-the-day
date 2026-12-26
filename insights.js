@@ -57,5 +57,5 @@ export function summarizeWears(collection, wears, today) {
     const date = fromStamp(todayTime + (index - 21 - weekday) * DAY);
     return { date, logged: loggedDays.has(date), today: date === today, future: date > today };
   });
-  return { mostWorn, neglected, never, byOccasion: [...byOccasion], streak, calendar };
+  return { totalWears: wears.length, mostWorn, neglected, never, byOccasion: [...byOccasion], streak, calendar };
 }

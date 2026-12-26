@@ -51,7 +51,7 @@ export function backfillWearFormats(wears, collection, bundled = []) {
   });
 }
 
-function dateIsValid(value) {
+export function dateIsValid(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value + 'T00:00:00Z');
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
@@ -130,10 +130,23 @@ export function dateKey(date = new Date()) {
     .map((part, index) => String(part).padStart(index ? 2 : 4, '0')).join('-');
 }
 
+export function hasWearOnDate(wears, fragranceId, date) {
+  return wears.some(entry => entry.fragranceId === fragranceId && entry.date === date);
+}
+
+export function groupWearsByDate(wears) {
+  const groups = new Map();
+  for (const entry of wears) {
+    const day = groups.get(entry.date) ?? [];
+    day.push(entry);
+    groups.set(entry.date, day);
+  }
+  return [...groups].sort(([a], [b]) => b.localeCompare(a));
+}
+
 export function normalizeWears(input) {
   if (!Array.isArray(input)) throw new Error('The backup is missing a wear log.');
   const ids = new Set();
-  const days = new Set();
   return input.map(entry => {
     if (!entry || !clean(entry.id) || !clean(entry.fragranceId) ||
         !clean(entry.name) || !clean(entry.house) || !dateIsValid(entry.date)) {
@@ -141,14 +154,13 @@ export function normalizeWears(input) {
     }
     const id = clean(entry.id);
     const fragranceId = clean(entry.fragranceId);
-    const day = JSON.stringify([fragranceId, entry.date]);
-    if (ids.has(id) || days.has(day)) throw new Error('The backup contains duplicate wear entries.');
+    if (ids.has(id)) throw new Error('The backup contains duplicate wear entry IDs.');
     ids.add(id);
-    days.add(day);
     return {
       id, fragranceId, name: clean(entry.name), house: clean(entry.house), date: entry.date,
       ...(entry.format ? { format: fragranceFormat(entry.format) } : {}),
       occasion: OCCASIONS.includes(entry.occasion) ? entry.occasion : 'Casual',
+      sprays: Number.isSafeInteger(entry.sprays) && entry.sprays >= 0 ? entry.sprays : null,
       rating: Number.isInteger(entry.rating) && entry.rating >= 1 && entry.rating <= 5 ? entry.rating : null,
       note: clean(entry.note).slice(0, 400),
     };

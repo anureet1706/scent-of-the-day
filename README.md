@@ -21,8 +21,8 @@ To open it on a phone connected to the same trusted Wi-Fi, set `HOST=0.0.0.0` fo
 ## Everyday use
 
 - **Today** lets you choose an occasion or describe your plans. Tap a fragrance name or photo for details, **Not this one** to replace that pick, or **Wore today** to log it. The weather pill opens location search, device location and a one-tap reset to Sherwood Park.
-- **Wear log** lets you search the shelf, add a wear, and edit its date, occasion, rating and note. Search and past entries show volume and format, such as `100 ml bottle` or `1 ml decant`. New entries keep the format you logged. Older entries recover it from an exact inventory ID when available. An individual item can have one log entry per calendar day.
-- **Insights** shows your most-worn fragrances, those last worn at least 60 days ago, the fragrances you have never logged, occasion totals, skip counts and a four-week calendar. After three skips, a fragrance ranks lower among other picks with the same occasion fit.
+- **Wear log** lets you select a fragrance and set the date, occasion, sprays, rating and notes before saving. The date defaults to today and can be changed to any past date when logging or editing. Each wear gets its own entry, including repeat wears of the same fragrance on the same day. The log groups entries by date, newest first. Each entry preserves the bottle or decant format you logged.
+- **Insights** counts every wear for totals, most-worn fragrances and occasions. The calendar and streak count a date once when it has a wear. The page also shows fragrances last worn at least 60 days ago, never logged fragrances and skip counts. After three skips, a fragrance ranks lower among other picks with the same occasion fit.
 - **Collection** supports search across names, houses and notes, plus house, format, season and occasion filters.
 
 ## Data and backups

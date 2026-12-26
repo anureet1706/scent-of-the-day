@@ -1,7 +1,7 @@
 import {
   OCCASIONS, SEASONS, KINDS, DEFAULT_CITY, dateKey, displayName, fragranceKey, loadState, saveState,
   normalizeCollection, normalizeBackup, recordSkip, fragranceFormat, formatLabel,
-  fragranceLabel, backfillWearFormats,
+  fragranceLabel, backfillWearFormats, dateIsValid, hasWearOnDate, groupWearsByDate,
 } from './data.js';
 import { interpretInstruction, recommend, replacePick, selectPicks } from './picks.js';
 import { findCities, getForecast, reverseGeocodeCity } from './weather.js';
@@ -33,7 +33,7 @@ const owned = () => state.collection ?? bundled;
 const today = () => dateKey();
 const formatDate = (day, options = { month: 'short', day: 'numeric', year: 'numeric' }) =>
   new Date(day + 'T12:00:00').toLocaleDateString(undefined, options);
-const wearFor = id => state.wears.find(entry => entry.fragranceId === id && entry.date === today());
+const wornToday = id => hasWearOnDate(state.wears, id, today());
 const title = fragrance => fragrance.house + ' ' + displayName(fragrance);
 
 function toast(message) {
@@ -96,10 +96,10 @@ function pageHead(heading, description) {
 }
 
 function wearButton(fragrance) {
-  const worn = wearFor(fragrance.id);
+  const worn = wornToday(fragrance.id);
   return '<button class="button' + (worn ? ' is-worn' : '') + '" data-wear="' + e(fragrance.id) +
-    '" aria-label="' + e((worn ? 'Edit wear for ' : 'Wore today · ') + fragranceLabel(fragrance)) + '">' +
-    (worn ? '✓ Worn today · edit' : '＋ Wore today') + '</button>';
+    '" aria-label="' + e((worn ? 'Log another wear · ' : 'Wore today · ') + fragranceLabel(fragrance)) + '">' +
+    (worn ? '<span>＋ Log another</span><span class="worn-badge">Worn today ✓</span>' : '＋ Wore today') + '</button>';
 }
 
 function weatherHTML() {
@@ -402,37 +402,46 @@ async function searchCities(form) {
 }
 
 function renderLog() {
-  const entries = [...state.wears].sort((a, b) => b.date.localeCompare(a.date));
+  const days = groupWearsByDate(state.wears);
+  const count = state.wears.length;
   view.innerHTML = pageHead('Wear log', 'What you wore and how it felt.') +
-    '<div class="section-head"><p class="muted">' + entries.length + (entries.length === 1 ? ' wear' : ' wears') +
+    '<div class="section-head"><p class="muted">' + count + (count === 1 ? ' wear' : ' wears') +
     '</p><button class="button primary" data-search-wear>＋ Log a wear</button></div>' +
-    (entries.length ? entries.map(entry =>
-      '<article class="entry"><div><h3>' + e(displayName(entry)) + '</h3><p class="muted">' +
-      e(entry.house + ' · ' + formatLabel(entry)) + '</p><p class="muted">' +
-      e([formatDate(entry.date), entry.occasion, entry.rating ? '★ ' + entry.rating + '/5' : ''].filter(Boolean).join(' · ')) +
-      '</p>' + (entry.note ? '<p>' + e(entry.note) + '</p>' : '') + '</div><div class="actions">' +
-      '<button class="button" data-edit="' + e(entry.id) + '">Edit</button>' +
-      '<button class="button" data-delete="' + e(entry.id) + '">Delete</button></div></article>').join('') :
+    (days.length ? days.map(([day, entries]) =>
+      '<section class="wear-day"><h2><time datetime="' + e(day) + '">' + e(formatDate(day)) +
+      '</time></h2>' + entries.map(wearEntry).join('') + '</section>').join('') :
       '<p class="empty">Your wear log is empty. Log a wear from here or from Today’s picks.</p>');
+}
+
+function wearEntry(entry) {
+  const sprays = Number.isSafeInteger(entry.sprays) ? entry.sprays + (entry.sprays === 1 ? ' spray' : ' sprays') : '';
+  const details = [entry.occasion, sprays, entry.rating ? '★ ' + entry.rating + '/5' : ''].filter(Boolean).join(' · ');
+  return '<article class="entry"><div><h3>' + e(displayName(entry)) + '</h3><p class="muted">' +
+    e(entry.house + ' · ' + formatLabel(entry)) + '</p><p class="muted">' + e(details) +
+    '</p>' + (entry.note ? '<p>' + e(entry.note) + '</p>' : '') + '</div><div class="actions">' +
+    '<button class="button" data-edit="' + e(entry.id) + '">Edit</button>' +
+    '<button class="button" data-delete="' + e(entry.id) + '">Delete</button></div></article>';
+}
+
+function wearDefaults() {
+  const { occasion } = interpretInstruction(instruction, state.settings.occasion);
+  return { date: today(), occasion, sprays: null, rating: null, note: '' };
 }
 
 function logWear(id) {
   const fragrance = owned().find(item => item.id === id);
-  if (!fragrance) return;
-  const existing = wearFor(id);
-  if (existing) {
-    editWear(existing.id);
-    return;
-  }
-  const context = interpretInstruction(instruction, state.settings.occasion);
+  if (fragrance) addWear(fragrance, wearDefaults());
+}
+
+function addWear(fragrance, fields) {
   const entry = {
     id: Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join(''),
-    fragranceId: id, name: fragrance.name, house: fragrance.house, format: fragranceFormat(fragrance),
-    date: today(), occasion: context.occasion, rating: null, note: '',
+    fragranceId: fragrance.id, name: fragrance.name, house: fragrance.house, format: fragranceFormat(fragrance),
+    ...fields,
   };
   if (!persist({ ...state, wears: [entry, ...state.wears] })) return;
   if (modal.open) modal.close();
-  refreshWearView(id);
+  refreshWearView(fragrance.id);
   toast('Logged ' + fragranceLabel(fragrance) + '.');
 }
 
@@ -459,36 +468,62 @@ function renderWearSearch(value) {
   const results = owned().filter(item => [title(item), item.name, fragranceLabel(item)]
     .some(text => text.toLowerCase().includes(query))).slice(0, 12);
   modalContent.querySelector('#wear-search-results').innerHTML = results.length ? results.map(item =>
-    '<button type="button" class="button search-result wear-search-result" data-wear="' + e(item.id) + '">' +
-    '<span>' + e(fragranceLabel(item)) + '</span>' + (wearFor(item.id) ? '<span class="worn-badge">Worn today ✓</span>' : '') +
+    '<button type="button" class="button search-result wear-search-result" data-new-wear="' + e(item.id) + '">' +
+    '<span>' + e(fragranceLabel(item)) + '</span>' + (wornToday(item.id) ? '<span class="worn-badge">Worn today ✓</span>' : '') +
     '</button>').join('') :
     '<p class="muted">No owned fragrances match.</p>';
 }
 
 function editWear(id) {
   const entry = state.wears.find(item => item.id === id);
-  if (!entry) return;
-  openModal('Edit wear', '<form class="stack" id="wear-form" data-id="' + e(id) + '"><p>' +
-    e(fragranceLabel(entry)) + '</p><label>Date<input type="date" name="date" required max="' +
-    today() + '" value="' + e(entry.date) + '"></label><label>Occasion<select name="occasion">' +
-    options(OCCASIONS, entry.occasion) + '</select></label><label>Rating<select name="rating">' +
-    options(['1', '2', '3', '4', '5'], entry.rating ? String(entry.rating) : '', 'No rating') +
-    '</select></label><label>Note<textarea name="note" maxlength="400" rows="3">' + e(entry.note) +
+  if (entry) openWearForm(entry, entry);
+}
+
+function startWear(id) {
+  const fragrance = owned().find(item => item.id === id);
+  if (fragrance) openWearForm(fragrance);
+}
+
+function openWearForm(fragrance, entry) {
+  const fields = entry ?? wearDefaults();
+  const target = entry ? 'data-id' : 'data-fragrance';
+  const id = entry ? entry.id : fragrance.id;
+  openModal(entry ? 'Edit wear' : 'Log a wear', '<form class="stack" id="wear-form" ' + target + '="' + e(id) + '"><p>' +
+    e(fragranceLabel(fragrance)) + '</p><label>Date<input type="date" name="date" required max="' +
+    today() + '" value="' + e(fields.date) + '"></label><label>Occasion<select name="occasion">' +
+    options(OCCASIONS, fields.occasion) + '</select></label>' +
+    '<label>Sprays<input type="number" name="sprays" min="0" step="1" inputmode="numeric" placeholder="Optional" value="' +
+    e(fields.sprays ?? '') + '"></label><label>Rating<select name="rating">' +
+    options(['1', '2', '3', '4', '5'], fields.rating ? String(fields.rating) : '', 'No rating') +
+    '</select></label><label>Notes<textarea name="note" maxlength="400" rows="3">' + e(fields.note) +
     '</textarea></label><p class="form-status" role="status"></p><div class="actions">' +
-    '<button class="button primary">Save wear</button><button type="button" class="button" data-delete="' +
-    e(id) + '">Delete</button></div></form>');
+    '<button class="button primary">Save wear</button>' + (entry ?
+      '<button type="button" class="button" data-delete="' + e(entry.id) + '">Delete</button>' :
+      '<button type="button" class="button" data-search-wear>Back to search</button>') + '</div></form>');
+  modalContent.querySelector('input[name="date"]').focus();
 }
 
 function saveWear(form) {
-  const entry = state.wears.find(item => item.id === form.dataset.id);
-  if (!entry) return;
-  const { date, occasion, rating, note } = form.elements;
-  const duplicate = state.wears.some(item => item.id !== entry.id && item.fragranceId === entry.fragranceId && item.date === date.value);
-  if (duplicate) {
-    form.querySelector('.form-status').textContent = 'This fragrance is already logged for that day.';
+  const { date, occasion, sprays, rating, note } = form.elements;
+  const status = form.querySelector('.form-status');
+  if (!dateIsValid(date.value) || date.value > today()) {
+    status.textContent = 'Choose today or a past date.';
     return;
   }
-  const updated = { ...entry, date: date.value, occasion: occasion.value, rating: Number(rating.value) || null, note: note.value.trim() };
+  const count = sprays.value === '' ? null : sprays.valueAsNumber;
+  if (count !== null && (!Number.isSafeInteger(count) || count < 0)) {
+    status.textContent = 'Enter a whole number of sprays or leave it blank.';
+    return;
+  }
+  const fields = { date: date.value, occasion: occasion.value, sprays: count, rating: Number(rating.value) || null, note: note.value.trim() };
+  if (form.dataset.fragrance) {
+    const fragrance = owned().find(item => item.id === form.dataset.fragrance);
+    if (fragrance) addWear(fragrance, fields);
+    return;
+  }
+  const entry = state.wears.find(item => item.id === form.dataset.id);
+  if (!entry) return;
+  const updated = { ...entry, ...fields };
   if (!persist({ ...state, wears: state.wears.map(item => item === entry ? updated : item) })) return;
   modal.close();
   refreshWearView(entry.fragranceId);
@@ -535,7 +570,7 @@ function renderInsights() {
       '<span class="day' + (day.logged ? ' logged' : '') + (day.today ? ' today' : '') + '" title="' +
       e(formatDate(day.date) + (day.logged ? ' · Wore a fragrance' : ' · No wear logged')) + '"' +
       (day.today ? ' aria-current="date"' : '') + '>' + Number(day.date.slice(-2)) + '</span>').join('') + '</div>';
-  view.innerHTML = pageHead('Insights', 'See what you reach for and what’s due a revisit.') +
+  view.innerHTML = pageHead('Insights', stats.totalWears + (stats.totalWears === 1 ? ' total wear' : ' total wears')) +
     '<div class="insight-grid"><section class="panel"><h2>Wear calendar</h2><p class="muted">' + stats.streak +
     (stats.streak === 1 ? ' day in your current streak' : ' days in your current streak') + '</p>' + calendar +
     '<p class="shelf-caption">Gold dates have a logged wear.</p></section>' +
@@ -585,6 +620,7 @@ document.addEventListener('click', event => {
   if (button.hasAttribute('data-restore')) importDialog(true);
   if (button.hasAttribute('data-export')) exportBackup();
   if (button.hasAttribute('data-search-wear')) searchWear();
+  if (button.hasAttribute('data-new-wear')) startWear(button.dataset.newWear);
   if (button.hasAttribute('data-edit')) editWear(button.dataset.edit);
   if (button.hasAttribute('data-delete')) confirmDelete(button.dataset.delete);
   if (button.hasAttribute('data-confirm-delete')) removeWear(button.dataset.confirmDelete);
