@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import {
   DEFAULT_CITY, OCCASIONS, backfillWearFormats, displayName, formatLabel, fragranceFormat, fragranceKey, fragranceLabel,
   STORAGE_KEY, groupWearsByDate, hasWearOnDate, loadState, normalizeBackup, normalizeCollection, recordSkip, updateSavedState,
-  shelfCount, validSprays, appendWear, QUICK_WEAR_WINDOW, mergeSkips,
+  shelfCount, validSprays, appendWear, QUICK_WEAR_WINDOW, mergeSkips, backupIsDue, validCompliments,
 } from '../data.js';
-import { summarizeWears, wearStatsByVessel } from '../insights.js';
+import { summarizeWears, wearStatsByVessel, fragranceDossier } from '../insights.js';
 import { projectionTier, recommend, replacePick, selectPicks } from '../picks.js';
 import { findCities, reverseGeocodeCity } from '../weather.js';
 
@@ -160,6 +160,26 @@ assert.equal(wearStats.byOccasion.reduce((sum, [, count]) => sum + count, 0), 4)
 assert.equal(wearStats.streak, 2);
 assert.equal(wearStats.calendar.filter(day => day.logged).length, 2);
 console.log('Verified backdated and same-day wear entries, sprays, date grouping, badges, counts, and streaks.');
+
+const personal = normalizeBackup({ ...initial, lastBackup: '2026-11-25', wears: [
+  { ...firstWear, compliments: 2, complimentContext: 'Family dinner' },
+  { ...decantWear, compliments: 1, rating: 5 },
+  backdatedWear,
+] });
+assert.equal(personal.wears[0].complimentContext, 'Family dinner');
+assert.equal(personal.wears[2].compliments, undefined);
+assert.deepEqual(fragranceDossier(bottle, grisCharnel, personal.wears), {
+  count: 3, last: '2026-12-25', ratingTotal: 8, ratingCount: 2, compliments: 3, complimentEntries: 2,
+});
+assert.equal(normalizeCollection([{ ...bottle, remaining_ml: 0 }])[0].remaining_ml, 0);
+assert.deepEqual([-1, 0, 99, 100, null].map(validCompliments), [false, true, true, false, false]);
+assert.equal(personal.lastBackup, '2026-11-25');
+assert.equal(backupIsDue(personal.lastBackup, '2026-12-25'), false);
+assert.equal(backupIsDue(personal.lastBackup, '2026-12-26'), true);
+assert.equal(backupIsDue(null, '2026-12-26'), true);
+assert.equal(shelfCount(summarizeWears(collection, [], '2026-12-25').never.flatMap(item => item.formats)), shelfCount(collection));
+assert.equal(summarizeWears(grisCharnel, personal.wears, '2026-12-25').never.length, 0);
+console.log('Verified profile dossier aggregation, compliments, backup snapshots, and reminders.');
 
 const browserGlobals = ['localStorage', 'navigator'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
 const savedData = new Map();

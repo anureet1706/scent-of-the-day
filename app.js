@@ -3,11 +3,12 @@ import {
   normalizeCollection, normalizeBackup, recordSkip, fragranceFormat, formatLabel,
   fragranceLabel, backfillWearFormats, dateIsValid, hasWearOnDate, groupWearsByDate, shelfCount,
   MIN_SPRAYS, MAX_SPRAYS, validSprays, appendWear, mergeSkips,
+  MAX_COMPLIMENTS, validCompliments, backupIsDue,
 } from './data.js';
 import { recommend, replacePick, selectPicks } from './picks.js';
 import { contextCaption, interpretInstruction } from './search-intent.js';
 import { fetchJSON, findCities, getForecast, reverseGeocodeCity } from './weather.js';
-import { summarizeWears, wearStatsByVessel } from './insights.js';
+import { fragranceDossier, summarizeWears, wearStatsByVessel } from './insights.js';
 
 const view = document.querySelector('#view');
 const modal = document.querySelector('#modal');
@@ -60,6 +61,7 @@ async function persist(update) {
     });
     if (!next) return false;
     state = next;
+    updateBackupIndicator();
     return true;
   } catch {
     toast('Your browser could not save this change. Check available storage.');
@@ -98,8 +100,19 @@ function fragranceMetadata(fragrance) {
 function fragranceDetails(id) {
   const fragrance = owned().find(item => item.id === id);
   if (!fragrance) return;
+  const info = fragranceDossier(fragrance, [...bundled, ...owned()], state.wears);
+  const dossier = [
+    ['Last worn', info.last && formatDate(info.last)], ['Wear count', info.count || ''],
+    ['My average rating', info.ratingCount ? (info.ratingTotal / info.ratingCount).toFixed(1) + ' / 5' : ''],
+    ['Compliments total', info.complimentEntries ? info.compliments : ''],
+    ['Vessel', fragrance.size_ml || fragrance.kind ? formatLabel(fragrance) : ''],
+    ['Remaining', Number.isFinite(fragrance.remaining_ml) ? fragrance.remaining_ml + ' ml' : ''],
+  ].filter(([, value]) => value !== '');
   openModal(displayName(fragrance), '<div class="stack"><div class="detail-identity">' + artwork(fragrance) +
-    '<p class="eyebrow">' + e(fragrance.house) + '</p></div><dl class="fragrance-details">' +
+    '<p class="eyebrow">' + e(fragrance.house) + '</p></div>' + (dossier.length ?
+    '<section><h3>My dossier</h3><dl class="fragrance-details dossier-details">' + dossier.map(([name, value]) =>
+      '<div><dt>' + e(name) + '</dt><dd>' + e(value) + '</dd></div>').join('') + '</dl></section>' : '') +
+    '<dl class="fragrance-details">' +
     Object.entries(fragranceMetadata(fragrance)).map(([name, value]) =>
       '<div><dt>' + e(name) + '</dt><dd>' + e(value || 'Unknown') + '</dd></div>').join('') + '</dl></div>');
 }
@@ -341,8 +354,30 @@ function settings() {
     '<section><h3>Collection</h3><p class="muted">Load your collection JSON on this device.</p>' +
     '<div class="actions"><button class="button" data-import>Import collection</button></div></section>' +
     '<section class="settings-block"><h3>Backup</h3><p class="muted">Save or restore this device’s shelf, settings, wear log and skip history.</p>' +
+    '<div id="backup-status" aria-live="polite">' + backupStatus() + '</div>' +
     '<div class="actions"><button class="button" data-export>Export JSON</button>' +
     '<button class="button" data-restore>Import backup</button></div></section></div>');
+}
+
+function backupStatus() {
+  const label = state.lastBackup ? formatDate(state.lastBackup) : 'No export recorded';
+  const nudge = state.lastBackup ? 'It’s been more than 30 days. Export a fresh copy of your wear log.' :
+    'Export a copy of your wear log to keep it recoverable.';
+  return '<p><strong>Last backed up</strong> · ' + e(label) + '</p>' +
+    (backupNeedsAttention() ? '<p class="backup-nudge">' + e(nudge) + '</p>' : '');
+}
+
+function backupNeedsAttention() {
+  return (Boolean(state.lastBackup) || state.wears.length > 0 || state.skips.length > 0 || state.collection !== null) && backupIsDue(state.lastBackup);
+}
+
+function updateBackupIndicator() {
+  const button = document.querySelector('#settings-button');
+  const status = modalContent.querySelector('#backup-status');
+  const due = backupNeedsAttention();
+  button.classList.toggle('backup-due', due);
+  button.setAttribute('aria-label', due ? 'Settings · Backup due' : 'Settings');
+  if (modal.open && status) status.innerHTML = backupStatus();
 }
 
 function locationPicker() {
@@ -441,17 +476,24 @@ async function importFile(form) {
   }
 }
 
-function exportBackup() {
+async function exportBackup(button) {
   const latest = loadState();
   const current = latest.warning ? state : latest.state;
-  const backup = { ...current, collection: current.collection ?? (bundledStatus === 'ready' ? bundled : null) };
+  const exported = today();
+  const backup = { ...current, lastBackup: exported, collection: current.collection ?? (bundledStatus === 'ready' ? bundled : null) };
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'scent-of-the-day-' + today() + '.backup.json';
+  link.download = 'scent-of-the-day-' + exported + '.backup.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  button.disabled = true;
+  try {
+    await persist(latest => ({ ...latest, lastBackup: exported }));
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function searchCities(form) {
@@ -491,10 +533,12 @@ function renderLog() {
 
 function wearEntry(entry) {
   const sprays = Number.isSafeInteger(entry.sprays) ? entry.sprays + (entry.sprays === 1 ? ' spray' : ' sprays') : '';
-  const details = [entry.occasion, sprays, entry.rating ? '★ ' + entry.rating + '/5' : ''].filter(Boolean).join(' · ');
+  const compliments = entry.compliments == null ? '' : entry.compliments + (entry.compliments === 1 ? ' compliment' : ' compliments');
+  const details = [entry.occasion, sprays, entry.rating ? '★ ' + entry.rating + '/5' : '', compliments].filter(Boolean).join(' · ');
   return '<article class="entry"><div><h3>' + e(displayName(entry)) + '</h3><p class="muted">' +
     e(entry.house + ' · ' + formatLabel(entry)) + '</p><p class="muted">' + e(details) +
-    '</p>' + wearNote(entry.note) + '</div><div class="actions">' +
+    '</p>' + (entry.complimentContext ? '<p class="muted">' + e(entry.complimentContext) + '</p>' : '') +
+    wearNote(entry.note) + '</div><div class="actions">' +
     '<button class="button" data-edit="' + e(entry.id) + '">Edit</button>' +
     '<button class="button" data-delete="' + e(entry.id) + '">Delete</button></div></article>';
 }
@@ -559,17 +603,30 @@ function searchWear() {
 function renderWearSearch(value) {
   const query = value.trim().toLowerCase();
   const order = new Map();
-  for (const [, entries] of groupWearsByDate(state.wears)) {
-    for (const { fragranceId } of entries) if (!order.has(fragranceId)) order.set(fragranceId, order.size);
+  const recentIDs = new Set();
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - 13);
+  const firstRecentDay = dateKey(cutoff);
+  const lastRecentDay = today();
+  for (const [day, entries] of groupWearsByDate(state.wears)) {
+    for (const { fragranceId } of entries) {
+      if (!order.has(fragranceId)) order.set(fragranceId, order.size);
+      if (day >= firstRecentDay && day <= lastRecentDay) recentIDs.add(fragranceId);
+    }
   }
   const rank = item => order.get(item.id) ?? order.size;
   const results = owned().filter(item => [title(item), item.name, fragranceLabel(item)]
     .some(text => text.toLowerCase().includes(query)))
     .sort((first, second) => rank(first) - rank(second)).slice(0, 12);
-  modalContent.querySelector('#wear-search-results').innerHTML = results.length ? results.map(item =>
+  const rows = items => items.map(item =>
     '<button type="button" class="button search-result wear-search-result" data-new-wear="' + e(item.id) + '">' +
     '<span>' + e(fragranceLabel(item)) + '</span>' + (wornToday(item.id) ? '<span class="worn-badge">Worn today ✓</span>' : '') +
-    '</button>').join('') :
+    '</button>').join('');
+  const recent = results.filter(item => recentIDs.has(item.id));
+  const other = results.filter(item => !recentIDs.has(item.id));
+  modalContent.querySelector('#wear-search-results').innerHTML = results.length ?
+    (recent.length ? '<h3 class="search-group-title">Recently used</h3>' + rows(recent) : '') +
+    (recent.length && other.length ? '<h3 class="search-group-title">Other matches</h3>' : '') + rows(other) :
     shelfMessage('No owned fragrances match.');
 }
 
@@ -597,7 +654,10 @@ function openWearForm(fragrance, entry) {
     (legacySprays === null ? '' : '<p class="muted">Previously logged ' + legacySprays + ' sprays. Enter 1–20 to update that count.</p>') +
     '<label>Rating<select name="rating">' +
     options(['1', '2', '3', '4', '5'], fields.rating ? String(fields.rating) : '', 'No rating') +
-    '</select></label><label>Notes<textarea name="note" maxlength="400" rows="3">' + e(fields.note) +
+    '</select></label><label>Compliments<input type="number" name="compliments" min="0" max="' + MAX_COMPLIMENTS +
+    '" step="1" inputmode="numeric" placeholder="Optional" value="' + e(fields.compliments ?? '') + '"></label>' +
+    '<label>Who or context <span class="muted">(optional)</span><input name="complimentContext" maxlength="200" value="' +
+    e(fields.complimentContext ?? '') + '"></label><label>Notes<textarea name="note" maxlength="400" rows="3">' + e(fields.note) +
     '</textarea></label><p class="form-status" role="status"></p><div class="actions">' +
     '<button class="button primary" type="submit">Save wear</button>' + (entry ?
       '<button type="button" class="button" data-delete="' + e(entry.id) + '">Delete</button>' :
@@ -606,7 +666,7 @@ function openWearForm(fragrance, entry) {
 }
 
 async function saveWear(form) {
-  const { date, occasion, sprays, rating, note } = form.elements;
+  const { date, occasion, sprays, rating, note, compliments, complimentContext } = form.elements;
   const status = form.querySelector('.form-status');
   if (!dateIsValid(date.value) || date.value > today()) {
     status.textContent = 'Choose today or a past date.';
@@ -617,7 +677,13 @@ async function saveWear(form) {
     status.textContent = 'Enter 1–20 sprays or leave it blank.';
     return;
   }
-  const fields = { date: date.value, occasion: occasion.value, sprays: count, rating: Number(rating.value) || null, note: note.value.trim() };
+  const complimentCount = compliments.value === '' ? null : compliments.valueAsNumber;
+  if (complimentCount !== null && !validCompliments(complimentCount)) {
+    status.textContent = 'Enter 0–99 compliments or leave it blank.';
+    return;
+  }
+  const fields = { date: date.value, occasion: occasion.value, sprays: count, rating: Number(rating.value) || null,
+    note: note.value.trim(), compliments: complimentCount, complimentContext: complimentContext.value.trim() };
   const submit = form.querySelector('[type="submit"]');
   submit.disabled = true;
   try {
@@ -701,13 +767,13 @@ async function undoSkipHistory(button) {
   view.querySelector('[data-clear-skips]')?.focus();
 }
 
-function neglectedShelf(items) {
+function shelfSuggestions(items) {
   return items.length ? '<ul class="stat-list neglected-list">' + items.map(({ days, formats }) => {
     const fragrance = formats[0];
     return '<li><div class="neglected-heading"><strong>' + e(displayName(fragrance) + ' · ' + fragrance.house) +
-      '</strong><span>' + days + ' days</span></div>' + formats.map(format =>
-      '<div class="neglected-format"><button type="button" class="button" data-details="' + e(format.id) +
-      '" aria-label="' + e('Details for ' + fragranceLabel(format)) + '">' + e(formatLabel(format)) +
+      '</strong>' + (days === undefined ? '' : '<span>' + days + ' days</span>') + '</div>' + formats.map(format =>
+      '<div class="neglected-format"><span>' + e(formatLabel(format)) + '</span><button type="button" class="button" data-details="' +
+      e(format.id) + '" aria-haspopup="dialog" aria-label="' + e('Details for ' + fragranceLabel(format)) + '">Details' +
       '</button><button type="button" class="button" data-new-wear="' + e(format.id) + '" aria-label="' +
       e('Log a wear of ' + fragranceLabel(format)) + '">Log wear</button></div>').join('') + '</li>';
   }).join('') + '</ul>' : '<p class="muted">No fragrances are overdue.</p>';
@@ -741,9 +807,9 @@ function renderInsights() {
     '<section class="panel"><h2>Wears by occasion</h2>' +
     statsList(stats.byOccasion.map(([occasion, count]) => [occasion, String(count)]), '') + '</section>' +
     '<section class="panel"><h2>Neglected shelf</h2><p class="muted">Last worn 60 or more days ago.</p>' +
-    neglectedShelf(stats.neglected) +
-    (stats.never.length ? '<details><summary>' + stats.never.length + ' fragrances never logged</summary>' +
-      statsList(stats.never.map(name => [name, '']), '') + '</details>' : '') + '</section>' +
+    shelfSuggestions(stats.neglected) +
+    (stats.never.length ? '<details><summary>Never logged · ' + shelfCount(stats.never.flatMap(item => item.formats)) + '</summary>' +
+      shelfSuggestions(stats.never) + '</details>' : '') + '</section>' +
     '<section class="panel"><h2>Skipped picks</h2>' +
     (skipped.length ? '<button type="button" class="button skip-history-action" data-clear-skips>Clear skip history</button>' : '') +
     (clearedSkips ? '<button type="button" class="button skip-history-action" data-undo-skips>Undo clear</button>' : '') +
@@ -758,6 +824,7 @@ function renderInsights() {
 function render() {
   page = location.hash.slice(1);
   if (!['today', 'log', 'insights', 'collection'].includes(page)) page = 'today';
+  updateBackupIndicator();
   for (const link of document.querySelectorAll('nav a')) {
     if (link.hash === '#' + page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -793,7 +860,7 @@ document.addEventListener('click', async event => {
   if (button.hasAttribute('data-retry-shelf')) loadShelf();
   if (button.hasAttribute('data-import')) importDialog();
   if (button.hasAttribute('data-restore')) importDialog(true);
-  if (button.hasAttribute('data-export')) exportBackup();
+  if (button.hasAttribute('data-export')) exportBackup(button);
   if (button.hasAttribute('data-search-wear')) searchWear();
   if (button.hasAttribute('data-new-wear')) startWear(button.dataset.newWear);
   if (button.hasAttribute('data-edit')) editWear(button.dataset.edit);

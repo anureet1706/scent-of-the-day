@@ -4,6 +4,7 @@ export const KINDS = ['Full bottle', 'Decant', 'Travel spray'];
 export const MIN_SPRAYS = 1;
 export const MAX_SPRAYS = 20;
 export const QUICK_WEAR_WINDOW = 3000;
+export const MAX_COMPLIMENTS = 99;
 export const DEFAULT_CITY = {
   label: 'Sherwood Park, Alberta', latitude: 53.5168, longitude: -113.3187,
 };
@@ -127,10 +128,12 @@ export function normalizeCollection(input) {
     }
     ids.add(id);
     const layers = noteLayers(record.note_layers ?? record.notes);
+    const remaining = record.remaining_ml;
     return [{
       id, house, name,
       profile_id: clean(record.profile_id) || id,
       ...fragranceFormat(record),
+      ...(Number.isFinite(remaining) && remaining >= 0 ? { remaining_ml: remaining } : {}),
       seasons: tags(record.seasons, SEASONS, { autumn: 'Fall', 'all season': 'All seasons', 'all seasons': 'All seasons', 'year round': 'All seasons' }),
       occasions: tags(record.occasions, OCCASIONS, { work: 'Office', 'office safe': 'Office', 'date night': 'Date', 'family gathering': 'Family', travel: 'Flight', evening: 'Evening out', formal: 'Evening out' }),
       longevity: Number.isFinite(record.longevity) ? record.longevity : clean(record.longevity),
@@ -164,6 +167,14 @@ export function hasWearOnDate(wears, fragranceId, date) {
 
 export function validSprays(value) {
   return Number.isSafeInteger(value) && value >= MIN_SPRAYS && value <= MAX_SPRAYS;
+}
+
+export function validCompliments(value) {
+  return Number.isSafeInteger(value) && value >= 0 && value <= MAX_COMPLIMENTS;
+}
+
+export function backupIsDue(lastBackup, day = dateKey()) {
+  return !dateIsValid(lastBackup) || Date.parse(day) - Date.parse(lastBackup) > 30 * 86400000;
 }
 
 export function appendWear(state, entry) {
@@ -202,6 +213,8 @@ export function normalizeWears(input) {
       sprays: Number.isSafeInteger(entry.sprays) && entry.sprays >= 0 ? entry.sprays : null,
       rating: Number.isInteger(entry.rating) && entry.rating >= 1 && entry.rating <= 5 ? entry.rating : null,
       note: clean(entry.note).slice(0, 400),
+      ...(validCompliments(entry.compliments) ? { compliments: entry.compliments } : {}),
+      ...(clean(entry.complimentContext) ? { complimentContext: clean(entry.complimentContext).slice(0, 200) } : {}),
     };
   });
 }
@@ -253,6 +266,7 @@ export function normalizeBackup(input) {
   return {
     version: 1,
     settings: { city, occasion, occasionIsExplicit },
+    lastBackup: dateIsValid(input.lastBackup) ? input.lastBackup : null,
     wears: normalizeWears(input.wears),
     skips: normalizeSkips(input.skips),
     collection: input.collection === null ? null : normalizeCollection(input.collection),
@@ -262,7 +276,7 @@ export function normalizeBackup(input) {
 export function loadState() {
   const defaults = {
     version: 1, settings: { city: DEFAULT_CITY, occasion: 'Casual', occasionIsExplicit: false },
-    wears: [], skips: [], collection: null,
+    wears: [], skips: [], collection: null, lastBackup: null,
   };
   try {
     const saved = localStorage.getItem(STORAGE_KEY);

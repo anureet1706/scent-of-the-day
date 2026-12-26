@@ -7,17 +7,35 @@ const fromStamp = time => new Date(time).toISOString().slice(0, 10);
 export function wearStatsByVessel(wears) {
   const byItem = new Map();
   for (const entry of wears) {
-    const summary = byItem.get(entry.fragranceId) ?? { fragrance: entry, count: 0, last: '', ratingTotal: 0, ratingCount: 0, formats: new Set() };
+    const summary = byItem.get(entry.fragranceId) ?? {
+      fragrance: entry, count: 0, last: '', ratingTotal: 0, ratingCount: 0, compliments: 0, complimentEntries: 0, formats: new Set(),
+    };
     summary.count += 1;
     if (entry.rating != null) {
       summary.ratingTotal += entry.rating;
       summary.ratingCount += 1;
+    }
+    if (entry.compliments != null) {
+      summary.compliments += entry.compliments;
+      summary.complimentEntries += 1;
     }
     summary.formats.add(formatLabel(entry));
     if (entry.date > summary.last) summary.last = entry.date;
     byItem.set(entry.fragranceId, summary);
   }
   return byItem;
+}
+
+export function fragranceDossier(fragrance, collection, wears) {
+  const profile = fragranceKey(fragrance);
+  const ids = new Set(collection.filter(item => fragranceKey(item) === profile).map(item => item.id));
+  ids.add(fragrance.id);
+  const summary = { count: 0, last: '', ratingTotal: 0, ratingCount: 0, compliments: 0, complimentEntries: 0 };
+  for (const stats of wearStatsByVessel(wears.filter(entry => ids.has(entry.fragranceId))).values()) {
+    if (stats.last > summary.last) summary.last = stats.last;
+    for (const key of ['count', 'ratingTotal', 'ratingCount', 'compliments', 'complimentEntries']) summary[key] += stats[key];
+  }
+  return summary;
 }
 
 export function summarizeWears(collection, wears, today) {
@@ -57,8 +75,8 @@ export function summarizeWears(collection, wears, today) {
     return days >= 60 ? [{ name: fragranceLabel(entry.fragrance, entry.shelfFormats), days, formats: entry.inventory }] : [];
   }).sort((a, b) => b.days - a.days || a.name.localeCompare(b.name));
   const never = [...byFragrance.values()].filter(entry => !entry.last)
-    .map(entry => fragranceLabel(entry.fragrance, entry.shelfFormats))
-    .sort((a, b) => a.localeCompare(b));
+    .map(entry => ({ name: fragranceLabel(entry.fragrance, entry.shelfFormats), formats: entry.inventory }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   let streak = 0;
   const streakStart = loggedDays.has(today) ? todayTime : todayTime - DAY;
