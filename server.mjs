@@ -9,6 +9,7 @@ const staticFiles = new Map([
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/data.js', ['data.js', 'text/javascript; charset=utf-8']],
   ['/picks.js', ['picks.js', 'text/javascript; charset=utf-8']],
+  ['/search-intent.js', ['search-intent.js', 'text/javascript; charset=utf-8']],
   ['/weather.js', ['weather.js', 'text/javascript; charset=utf-8']],
   ['/insights.js', ['insights.js', 'text/javascript; charset=utf-8']],
   ['/data/collection.json', ['data/collection.json', 'application/json']],
@@ -17,7 +18,7 @@ const staticFiles = new Map([
 
 createServer(async (request, response) => {
   const pathname = new URL(request.url, 'http://localhost').pathname;
-  const releaseModule = /^\/releases\/[0-9a-f]{16}\/(?:app|data|picks|weather|insights)\.js$/.test(pathname);
+  const releaseModule = /^\/releases\/[0-9a-f]{16}\/(?:app|data|picks|search-intent|weather|insights)\.js$/.test(pathname);
   const resource = staticFiles.get(pathname) ??
     (releaseModule ? [pathname.slice(1), 'text/javascript; charset=utf-8'] : null);
   if (!resource || !['GET', 'HEAD'].includes(request.method)) {

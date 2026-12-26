@@ -3,7 +3,8 @@ import {
   normalizeCollection, normalizeBackup, recordSkip, fragranceFormat, formatLabel,
   fragranceLabel, backfillWearFormats, dateIsValid, hasWearOnDate, groupWearsByDate,
 } from './data.js';
-import { interpretInstruction, recommend, replacePick, selectPicks } from './picks.js';
+import { recommend, replacePick, selectPicks } from './picks.js';
+import { contextCaption, interpretInstruction } from './search-intent.js';
 import { fetchJSON, findCities, getForecast, reverseGeocodeCity } from './weather.js';
 import { summarizeWears } from './insights.js';
 
@@ -21,8 +22,9 @@ let locationRequest = 0;
 let shown = [];
 const shownInPlan = new Set();
 const skippedInPlan = new Set();
-let instruction = '';
+let instruction = null;
 let draft = '';
+const dismissedIntents = new Set();
 let toastTimer;
 let page = 'today';
 const filters = { search: '', house: '', kind: '', season: '', occasion: '' };
@@ -134,10 +136,11 @@ function renderToday() {
     OCCASIONS.map(value => '<button class="chip" data-occasion="' + value + '" aria-pressed="' +
       (state.settings.occasion === value) + '">' + value + '</button>').join('') +
     '</div></fieldset><form id="instruction-form" class="inline-form"><label>Describe your plans' +
-    '<input name="instruction" maxlength="400" placeholder="e.g. A quiet dinner" value="' + e(draft) +
+    '<input name="instruction" type="search" maxlength="400" placeholder="e.g. Citrus, long-lasting" value="' + e(draft) +
     '"></label><button class="button primary">Find picks</button></form></section>' +
     '<section aria-labelledby="picks-title"><div class="section-head"><div><h2 id="picks-title" tabindex="-1">Today’s picks</h2>' +
-    '<p id="pick-context"></p></div><button class="button" data-shuffle>⇄ Shuffle</button></div>' +
+    '<p id="pick-context" aria-live="polite"></p></div><button class="button" data-shuffle>⇄ Shuffle</button></div>' +
+    '<div id="intent-chips" class="intent-chips" aria-label="Search criteria" hidden></div>' +
     '<div id="picks" class="pick-grid" aria-live="polite"></div><p id="picks-limit" class="shelf-caption" hidden></p></section>' +
     '<p class="shelf-caption" id="shelf-caption"></p>';
   renderPicks();
@@ -164,11 +167,11 @@ function renderPicks({ shuffle = false, replace = false, skippedButton = null } 
   if (page !== 'today') return;
   const result = recommend({
     collection: owned(), selectedOccasion: state.settings.occasion, instruction, weather: forecast,
-    date: new Date(), wears: state.wears.filter(entry => entry.date === today()), skips: state.skips,
-    occasionIsExplicit: state.settings.occasionIsExplicit,
+    date: new Date(), wears: state.wears, skips: state.skips,
+    occasionIsExplicit: state.settings.occasionIsExplicit, dismissed: dismissedIntents,
   });
   for (const chip of view.querySelectorAll('[data-occasion]')) {
-    chip.setAttribute('aria-pressed', String(chip.dataset.occasion === result.context.occasion));
+    chip.setAttribute('aria-pressed', String(result.context.useOccasion && chip.dataset.occasion === result.context.occasion));
   }
   const ranked = result.ranked.filter(pick => !skippedInPlan.has(fragranceKey(pick.fragrance)));
   const previous = shown;
@@ -179,11 +182,14 @@ function renderPicks({ shuffle = false, replace = false, skippedButton = null } 
   }
   for (const pick of shown) shownInPlan.add(fragranceKey(pick.fragrance));
   const ceiling = result.context.projectionCeiling;
-  const context = [result.context.occasion,
-    ceiling === 'soft' ? 'Soft projection only' : ceiling === 'moderate' ? 'Up to moderate projection' : '',
-    result.context.formal ? 'Formal' : '',
-    result.context.outdoors ? 'Outdoors' : ''].filter(Boolean).join(' · ');
-  view.querySelector('#pick-context').textContent = context;
+  const caption = view.querySelector('#pick-context');
+  caption.textContent = contextCaption(result.context);
+  caption.hidden = !caption.textContent;
+  const chips = view.querySelector('#intent-chips');
+  chips.innerHTML = result.context.chips.map(({ id, label }) =>
+    '<button type="button" class="intent-chip" data-dismiss-intent="' + e(id) + '" aria-label="' + e('Remove ' + label) +
+    '">' + e(label) + ' <span aria-hidden="true">×</span></button>').join('');
+  chips.hidden = !result.context.chips.length;
   view.querySelector('[data-shuffle]').disabled = ranked.length <= shown.length;
   const grid = view.querySelector('#picks');
   if (!shown.length) {
@@ -376,8 +382,9 @@ async function importFile(form) {
     resetPicks();
     modal.close();
     if (backup) {
-      instruction = '';
+      instruction = null;
       draft = '';
+      dismissedIntents.clear();
     }
     render();
     if (backup) refreshWeather();
@@ -449,7 +456,7 @@ function wearEntry(entry) {
 
 function wearDefaults() {
   const { occasion, occasionIsExplicit } = state.settings;
-  const context = interpretInstruction(instruction, occasion, occasionIsExplicit);
+  const context = interpretInstruction(instruction, occasion, occasionIsExplicit, { collection: owned(), dismissed: dismissedIntents });
   return { date: today(), occasion: context.occasion, sprays: null, rating: null, note: '' };
 }
 
@@ -654,6 +661,12 @@ document.addEventListener('click', async event => {
   if (button.hasAttribute('data-close')) modal.close();
   if (button.hasAttribute('data-shuffle')) renderPicks({ shuffle: true });
   if (button.hasAttribute('data-skip')) skipPick(button);
+  if (button.hasAttribute('data-dismiss-intent')) {
+    dismissedIntents.add(button.dataset.dismissIntent);
+    resetPicks();
+    renderPicks();
+    (view.querySelector('[data-dismiss-intent]') ?? view.querySelector('#picks-title')).focus({ preventScroll: true });
+  }
   if (button.hasAttribute('data-details')) fragranceDetails(button.dataset.details);
   if (button.hasAttribute('data-retry-shelf')) loadShelf();
   if (button.hasAttribute('data-import')) importDialog();
@@ -668,7 +681,9 @@ document.addEventListener('click', async event => {
   if (button.hasAttribute('data-occasion')) {
     const occasion = button.dataset.occasion;
     if (!await persist(current => ({ ...current, settings: { ...current.settings, occasion, occasionIsExplicit: true } }))) return;
-    instruction = draft = '';
+    instruction = null;
+    draft = '';
+    dismissedIntents.clear();
     const input = view.querySelector('input[name="instruction"]');
     if (input) input.value = '';
     resetPicks();
@@ -681,6 +696,7 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   if (form.id === 'instruction-form') {
     instruction = draft = form.elements.instruction.value.trim();
+    dismissedIntents.clear();
     resetPicks();
     renderPicks();
   }

@@ -79,6 +79,9 @@ textarea { resize: vertical; }
 label > input, label > select, label > textarea { margin-top: 4px; }
 .section-head { display: flex; align-items: center; gap: 11px; justify-content: space-between; margin: 26px 0 12px; }
 .section-head p, .page-head p { color: var(--muted); margin-top: 6px; }
+.intent-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.intent-chip { min-height: 36px; padding: 5px 9px; border-radius: 999px; border: 1px solid #835d46; background: #35251f; color: #f4d6ad; font-size: .82rem; }
+.intent-chip span { margin-inline-start: 3px; }
 .pick-grid, .collection-grid, .insight-grid { display: grid; gap: 11px; }
 .pick { padding: 15px; display: flex; flex-direction: column; align-items: flex-start; gap: 9px; }
 .pick-top {

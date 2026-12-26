@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
-const modules = ['app.js', 'data.js', 'insights.js', 'picks.js', 'weather.js'];
+const modules = ['app.js', 'data.js', 'insights.js', 'picks.js', 'search-intent.js', 'weather.js'];
 const checkOnly = process.argv.includes('--check');
 const readText = async path => (await readFile(new URL(path, root), 'utf8')).replace(/\r\n/g, '\n');
 const sources = await Promise.all(modules.map(readText));
