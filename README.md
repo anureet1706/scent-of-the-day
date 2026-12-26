@@ -38,14 +38,15 @@ The bundled inventory preserves the 133 rows from the supplied export, including
 3. Record longevity and projection independently. Keep community scores on their original scale and identify the source. Where a Parfumo aggregate is used for projection, the sillage score is classified as Soft below 5.5, Moderate from 5.5 to below 7.3, Strong from 7.3 to below 8, or Very strong from 8 upward. Leave any unsupported field `unknown`.
 4. Prefer the direct HTTPS image from the verified product or database page. Verify that it depicts the same edition. Work in small batches and commit the curated JSON and any progress changes here.
 
-The current review uses official brand pages and Parfumo. Fragrantica blocked automated access. The local `data/research/` folder is ignored by Git. The curated file retains the evidence used by the app. When Parfumo reports a numeric sillage rating, the app favors the lower end of the rating scale for a low-projection request.
+The review relies on official brand pages and Parfumo. Fragrantica blocked direct automated access to its fragrance listings, though an illustrated Fragrantica article also corroborated a bottle image. The local `data/research/` folder is ignored by Git. The curated file retains the evidence used by the app. When Parfumo reports a numeric sillage rating, the app favors the lower end of the rating scale for a low-projection request.
 
 - `data/collection.json` contains the shelf, enrichment and source links. Row order follows the supplied inventory.
+- [Collection research gaps](data/collection-unknowns.md) lists the unknown fields for every affected entry. Regenerate it with `node scripts/merge-research.mjs audit data/collection-unknowns.md`.
 - `scripts/merge-research.mjs` merges a batch keyed by one-based inventory row number. Give each verified field a matching entry in `sources[].supports`. Omitted fields retain their current values, while an explicit `unknown` clears a field. If a record is the same fragrance in another format, use `{"same_as": 7}` with its verified profile in the same batch file. Run `node scripts/merge-research.mjs merge path/to/research.json 1 22` for a range.
 - `data.js` defines validation, display names and backup state. `picks.js` interprets instructions and ranks candidates. `weather.js` handles Open-Meteo. `insights.js` computes wear summaries. `app.js` wires up the screens.
 - After data edits, run `node scripts/check-picks.mjs`. It checks Office in cold and windy weather, a family dinner with a low-projection request, and a long flight in close quarters. It prints each pick and its rationale.
 
-**Research progress** · 133 of 133 entries reviewed, 123 with source links. Latest checkpoint covered rows 111–120.
+**Research progress** · All 133 inventory entries reviewed, with source links on 123. Verified fields include 118 note profiles and 105 photo links. The field report records every gap.
 
 The wear log, city and imported shelf are saved in localStorage for the browser profile and exact address you visit. They stay on that device until you transfer a **Settings → Export JSON** backup. **Import backup** replaces the current browser data. Wear dates follow the device calendar.
 
