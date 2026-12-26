@@ -16,6 +16,7 @@ let forecastRequest = 0;
 let forecastStatus = 'Loading forecast…';
 let forecastDay = dateKey();
 let shown = [];
+const shownInPlan = new Set();
 let instruction = '';
 let draft = '';
 let toastTimer;
@@ -90,7 +91,7 @@ function renderToday() {
     OCCASIONS.map(value => '<button class="chip" data-occasion="' + value + '" aria-pressed="' +
       (state.settings.occasion === value) + '">' + value + '</button>').join('') +
     '</div></fieldset><form id="instruction-form" class="inline-form"><label>Describe your plans' +
-    '<input name="instruction" maxlength="400" placeholder="e.g. Long flight, close quarters" value="' + e(draft) +
+    '<input name="instruction" maxlength="400" placeholder="e.g. A quiet dinner" value="' + e(draft) +
     '"></label><button class="button primary">Find picks</button></form></section>' +
     '<section aria-labelledby="picks-title"><div class="section-head"><div><h2 id="picks-title">Today’s picks</h2>' +
     '<p id="pick-context"></p></div><button class="button" data-shuffle>⇄ Shuffle</button></div>' +
@@ -105,7 +106,11 @@ function renderPicks({ shuffle = false, replace = false } = {}) {
     collection: owned(), selectedOccasion: state.settings.occasion, instruction, weather: forecast,
     date: new Date(), wears: state.wears.filter(entry => entry.date === today()),
   });
-  if (shuffle || replace || !shown.length) shown = selectPicks(result.ranked, shuffle ? shown : []);
+  if (shuffle || replace || !shown.length) {
+    if (!shuffle) shownInPlan.clear();
+    shown = selectPicks(result.ranked, shuffle ? shown : [], shownInPlan);
+    for (const pick of shown) shownInPlan.add(pick.fragrance.id);
+  }
   const context = [result.context.occasion,
     result.context.soft ? 'Low projection preferred' : '',
     result.context.formal ? 'Formal' : '',

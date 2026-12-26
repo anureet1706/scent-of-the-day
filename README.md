@@ -35,13 +35,13 @@ The bundled inventory preserves the 133 rows from the supplied export, including
 
 1. Check the exact concentration and flanker first. Leave an ambiguous rendition unverified until the bottle or sample can disambiguate it.
 2. Prefer official brand pages for names, notes and product images. Use Parfumo and Fragrantica for community performance and wearability evidence. Preserve an exact page link and the supported fields in the row's `sources` array. Treat a named season or setting as a source's recommendation.
-3. Record longevity and projection independently. Keep community scores on their original scale and identify the source. Leave any unsupported field `unknown`.
+3. Record longevity and projection independently. Keep community scores on their original scale and identify the source. Where a Parfumo aggregate is used for projection, the sillage score is classified as Soft below 5.5, Moderate from 5.5 to below 7.3, Strong from 7.3 to below 8, or Very strong from 8 upward. Leave any unsupported field `unknown`.
 4. Prefer the direct HTTPS image from the verified product or database page. Verify that it depicts the same edition. Work in small batches and commit the curated JSON and any progress changes here.
 
 - `data/collection.json` contains the shelf, enrichment and source links. Row order follows the supplied inventory.
 - `scripts/merge-research.mjs` merges a batch keyed by one-based inventory row number. Give each verified field a matching entry in `sources[].supports`. If a record is the same fragrance in another format, use `{"same_as": 7}` with its verified profile in the same batch file. Run `node scripts/merge-research.mjs merge path/to/research.json 1 22` for a range. Run `node scripts/merge-research.mjs audit collection-unknowns.md` to regenerate the field report.
 - `data.js` defines validation, display names and backup state. `picks.js` interprets instructions and ranks candidates. `weather.js` handles Open-Meteo. `insights.js` computes wear summaries. `app.js` wires up the screens.
-- After data edits, run the app and check Office in cold and windy weather, a family dinner with a low-projection request, and a long flight in close quarters. Review each pick and its rationale.
+- After data edits, run `node scripts/check-picks.mjs`. It checks Office in cold and windy weather, a family dinner with a low-projection request, and a long flight in close quarters. It prints each pick and its rationale.
 
 **Research progress** · 44 of 133 entries reviewed, 44 with source links. Rows 1–44 have completed evidence review.
 

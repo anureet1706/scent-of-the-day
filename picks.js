@@ -66,7 +66,8 @@ function evaluate(fragrance, context, conditions) {
     score += (polished.length ? 10 : 0) +
       (fragrance.occasions.some(value => ['Date', 'Evening out'].includes(value)) ? 8 : 0);
   }
-  if (conditions.cold) score += Math.min(warm.length, 3) * (context.soft ? 1 : 3);
+  if (conditions.cold && context.occasion !== 'Flight') score += Math.min(warm.length, 3) * (context.soft ? 1 : 3);
+  if (context.occasion === 'Flight') score += Math.min(fresh.length, 2) * 3 + (longWear ? 2 : 0);
   if (conditions.hot) score += (fresh.length ? 8 : 0) - warm.length * 2 - bold.length * 2;
   if (context.outdoors && !context.soft) {
     score += (longWear ? 4 : 0) + (conditions.cold && bold.length ? 5 : 0);
@@ -82,17 +83,15 @@ function evaluate(fragrance, context, conditions) {
   if ((context.soft || context.occasion === 'Office') && softProjection) {
     const space = context.close || context.occasion === 'Flight' ? 'close quarters' : setting;
     reason = 'Soft projection suits ' + space +
-      (conditions.cold && warm.length ? ', with ' + descriptions(warm) + ' for a cold day' :
+      (conditions.cold && warm.length && context.occasion !== 'Flight' ? ', with ' + descriptions(warm) + ' for a cold day' :
         gentle.length || fresh.length ? ', with ' + descriptions(gentle.length ? gentle : fresh) : '') + '.';
   } else if (context.soft && !strongProjection && !bold.length && (gentle.length || fresh.length || flightFit || officeFit)) {
     const space = context.close || context.occasion === 'Flight' ? 'close quarters' : 'a softer wear';
+    const projectionDetail = projection === 'moderate' ? 'reported projection is moderate' : 'projection is unverified';
     reason = gentle.length || fresh.length
-      ? 'Clean notes of ' + descriptions(gentle.length ? gentle : fresh) + ' for ' + space + '.'
+      ? 'Light notes of ' + descriptions(gentle.length ? gentle : fresh) + ' for ' + space + '.'
       : 'Tagged for ' + (flightFit ? 'flights' : 'the office') + ', a closer fit for ' + space + '.';
-    if (conditions.cold && warm.length) {
-      reason = 'Soft notes with ' + warm[0] + ' for warmth in close quarters.';
-      if (space !== 'close quarters') reason = 'Soft notes with ' + warm[0] + ' for a cold day.';
-    }
+    reason = reason.slice(0, -1) + ' (' + projectionDetail + ').';
   } else if (context.formal && polished.length) {
     reason = descriptions(polished) + ' give this a polished profile for a formal setting.';
   } else if (conditions.cold && warm.length) {
@@ -133,10 +132,12 @@ export function recommend({ collection, selectedOccasion, instruction, weather, 
   return { context, ranked: distinct };
 }
 
-export function selectPicks(ranked, previous = []) {
+export function selectPicks(ranked, previous = [], seen = new Set()) {
   if (!previous.length) return ranked.slice(0, 3);
   const prior = new Set(previous.map(pick => pick.fragrance.id));
   const alternatives = ranked.filter(pick => !prior.has(pick.fragrance.id));
-  const chosen = alternatives.slice(0, 3);
+  const shortlist = alternatives.slice(0, 12);
+  const unseen = shortlist.filter(pick => !seen.has(pick.fragrance.id));
+  const chosen = unseen.length >= 3 ? unseen.slice(0, 3) : shortlist.slice(0, 3);
   return chosen.concat(previous.slice(0, 3 - chosen.length));
 }

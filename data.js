@@ -25,8 +25,11 @@ function dateIsValid(value) {
 }
 
 function tags(value, options, aliases = {}) {
-  return [...new Set(list(value).map(item => aliases[key(item)] ??
-    options.find(option => key(option) === key(item)) ?? item))];
+  return [...new Set(list(value).map(item => {
+    const name = key(item);
+    return Object.hasOwn(aliases, name) ? aliases[name] :
+      options.find(option => key(option) === name) ?? item;
+  }))];
 }
 
 function noteList(notes) {

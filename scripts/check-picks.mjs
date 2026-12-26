@@ -22,11 +22,16 @@ for (const scenario of scenarios) {
   assert.equal(context.occasion, scenario.occasion);
   assert.equal(context.soft, scenario.soft);
   const picks = selectPicks(ranked);
-  const shuffled = selectPicks(ranked, picks);
+  const seen = new Set(picks.map(pick => pick.fragrance.id));
+  const shuffled = selectPicks(ranked, picks, seen);
   assert.equal(picks.length, 3);
   assert.equal(new Set(picks.map(pick => pick.fragrance.profile_id)).size, 3);
   assert.equal(shuffled.length, 3);
   assert.ok(shuffled.every(pick => !picks.includes(pick)));
+  if (ranked.length >= 9) {
+    for (const pick of shuffled) seen.add(pick.fragrance.id);
+    assert.ok(selectPicks(ranked, shuffled, seen).every(pick => !seen.has(pick.fragrance.id)));
+  }
   assert.ok(picks.every(pick => pick.fragrance.status === 'owned' && pick.reason.length > 0));
   if (scenario.soft) {
     assert.ok(picks.every(pick => !/strong/i.test(pick.fragrance.projection)));
