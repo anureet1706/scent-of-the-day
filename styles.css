@@ -38,12 +38,11 @@ nav a[aria-current] { color: var(--gold); border-color: var(--gold); }
 main { padding-block: 23px 52px; }
 .hero {
   position: relative; display: flex; flex-direction: column; justify-content: center;
-  min-height: 274px; padding: 27px 23px; border-radius: 18px; border: 1px solid #58372c;
+  min-height: 233px; padding: 21px 23px; border-radius: 18px; border: 1px solid #58372c;
   background: linear-gradient(90deg, #1b0e0bea, #1c0e0a8c 53%, transparent 100%),
     url('/assets/amber.jpg') 63% 52% / cover no-repeat, #341d17;
 }
-.hero h1 { max-width: 9ch; margin-block: 11px 13px; }
-.hero p:not(.eyebrow) { max-width: 27ch; color: #e4cdbc; }
+.hero h1 { max-width: 9ch; margin-block: 10px 5px; }
 .weather {
   align-self: flex-start; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin-top: 17px;
   padding: 7px 10px; border: 1px solid #a482626f; border-radius: 8px; background: #221410d9;
@@ -70,12 +69,12 @@ button:not(:disabled):hover { border-color: var(--gold); }
 label { display: block; }
 input, select, textarea {
   display: block; width: 100%; min-width: 0; min-height: 43px; padding: 9px 11px; border-radius: 8px;
-  border: 1px solid var(--edge); background: #191311; color: var(--text);
+  border: 1px solid var(--edge); background: #191311; color: var(--text); font-size: 1rem;
 }
 input::placeholder, textarea::placeholder { color: #ad9789; opacity: 1; }
 textarea { resize: vertical; }
 .inline-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
-.inline-form label { flex: 1 1 220px; }
+.inline-form label { flex: 1 1 150px; }
 label > input, label > select, label > textarea { margin-top: 4px; }
 .section-head { display: flex; align-items: center; gap: 11px; justify-content: space-between; margin: 26px 0 12px; }
 .section-head p, .page-head p { color: var(--muted); margin-top: 6px; }
@@ -144,7 +143,6 @@ dialog::backdrop { background: #080404be; }
   main { padding-top: 25px; }
   .hero { min-height: 287px; padding: 24px 36px; background-position: center, 50% 52%; }
   .hero h1 { max-width: 10.7ch; font-size: clamp(3.8rem, 7vw, 5.05rem); }
-  .hero p:not(.eyebrow) { max-width: none; }
   .planner { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 14px 18px; }
   .planner form { margin: 0; }
   .inline-form label { flex-basis: 150px; }

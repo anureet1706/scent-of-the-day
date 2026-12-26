@@ -84,7 +84,7 @@ function weatherHTML() {
 function renderToday() {
   const date = formatDate(today(), { weekday: 'long', month: 'long', day: 'numeric' });
   view.innerHTML = '<section class="hero"><p class="eyebrow">' + e(date) + '</p>' +
-    '<h1>Scent of the Day</h1><p>Find a fragrance that fits your day.</p>' +
+    '<h1>Scent of the Day</h1>' +
     '<button class="weather" data-settings title="Change forecast city">' + weatherHTML() + '</button></section>' +
     '<section class="panel planner" aria-label="Today’s plans"><fieldset><legend>What’s the occasion?</legend><div class="chips">' +
     OCCASIONS.map(value => '<button class="chip" data-occasion="' + value + '" aria-pressed="' +
