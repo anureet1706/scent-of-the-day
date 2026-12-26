@@ -117,6 +117,8 @@ label > input, label > select, label > textarea { margin-top: 4px; }
 .stat-list { list-style: none; padding: 0; margin: 9px 0 0; }
 .stat-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 9px; padding: 8px 0; border-top: 1px solid var(--edge); }
 .stat-list span { color: var(--muted); text-align: right; }
+details { margin-top: 12px; color: var(--muted); }
+summary { cursor: pointer; min-height: 36px; }
 .calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 11px; }
 .day { display: grid; place-items: center; aspect-ratio: 1.25; min-height: 24px; border-radius: 5px; background: var(--raised); color: var(--muted); font-size: .74rem; }
 .day.logged { background: var(--gold); color: var(--gold-dark); font-weight: 700; }
