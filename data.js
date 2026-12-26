@@ -5,6 +5,8 @@ export const DEFAULT_CITY = {
   label: 'Sherwood Park, Alberta', latitude: 53.5168, longitude: -113.3187,
 };
 
+export const fragranceKey = fragrance => fragrance.profile_id || fragrance.id;
+
 const STORAGE_KEY = 'scent-of-the-day:v1';
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const key = value => clean(value).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
@@ -124,6 +126,32 @@ export function normalizeWears(input) {
   });
 }
 
+function normalizeSkips(input = []) {
+  if (!Array.isArray(input)) throw new Error('The backup has invalid skip history.');
+  const ids = new Set();
+  return input.map(entry => {
+    const fragranceId = clean(entry?.fragranceId);
+    const name = clean(entry?.name);
+    const house = clean(entry?.house);
+    const count = entry?.count;
+    if (!fragranceId || !name || !house || ids.has(fragranceId) || !Number.isSafeInteger(count) || count < 1) {
+      throw new Error('The backup has an invalid skip entry.');
+    }
+    ids.add(fragranceId);
+    return { fragranceId, name, house, count };
+  });
+}
+
+export function recordSkip(skips, fragrance) {
+  const fragranceId = fragranceKey(fragrance);
+  const previous = skips.find(entry => entry.fragranceId === fragranceId);
+  const entry = {
+    fragranceId, name: fragrance.name, house: fragrance.house,
+    count: Math.min(Number.MAX_SAFE_INTEGER, (previous?.count ?? 0) + 1),
+  };
+  return previous ? skips.map(item => item === previous ? entry : item) : [...skips, entry];
+}
+
 export function normalizeBackup(input) {
   if (input?.version !== 1) throw new Error('Choose a version 1 Scent of the Day backup.');
   const city = normalizeCity(input.settings?.city);
@@ -132,12 +160,13 @@ export function normalizeBackup(input) {
     version: 1,
     settings: { city, occasion: OCCASIONS.includes(input.settings.occasion) ? input.settings.occasion : 'Casual' },
     wears: normalizeWears(input.wears),
+    skips: normalizeSkips(input.skips),
     collection: input.collection === null ? null : normalizeCollection(input.collection),
   };
 }
 
 export function loadState() {
-  const defaults = { version: 1, settings: { city: DEFAULT_CITY, occasion: 'Casual' }, wears: [], collection: null };
+  const defaults = { version: 1, settings: { city: DEFAULT_CITY, occasion: 'Casual' }, wears: [], skips: [], collection: null };
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     return { state: saved ? normalizeBackup(JSON.parse(saved)) : defaults };

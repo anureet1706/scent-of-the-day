@@ -20,9 +20,9 @@ To open it on a phone connected to the same trusted Wi-Fi, set `HOST=0.0.0.0` fo
 
 ## Everyday use
 
-- **Today** lets you choose an occasion or describe your plans. You can shuffle for up to three different fragrances and tap **Wore today** to log one immediately. Tap again to edit the entry.
+- **Today** lets you choose an occasion or describe your plans. Tap a fragrance name or photo for details, **Not this one** to replace that pick, or **Wore today** to log it. The weather pill opens location search, device location and a one-tap reset to Sherwood Park.
 - **Wear log** lets you search the shelf, add a wear, and edit its date, occasion, rating and note. An individual item can have one log entry per calendar day.
-- **Insights** shows your most-worn fragrances, those last worn at least 60 days ago, the fragrances you have never logged, occasion totals and a four-week calendar. The current streak can continue from yesterday until you log today.
+- **Insights** shows your most-worn fragrances, those last worn at least 60 days ago, the fragrances you have never logged, occasion totals, skip counts and a four-week calendar. After three skips, a fragrance ranks lower among other picks with the same occasion fit.
 - **Collection** supports search across names, houses and notes, plus house, format, season and occasion filters.
 
 ## Data and backups
@@ -56,12 +56,14 @@ The review relies on official brand pages and Parfumo. Fragrantica blocked direc
 
 For future changes intended for GitHub, start from a fresh checkout of the repository. The initial workspace retains the original local commits. The GitHub connection recreated their file trees and commit messages on `main` with different commit IDs.
 
-The wear log, city and imported shelf are saved in localStorage for the browser profile and exact address you visit. They stay on that device until you transfer a **Settings → Export JSON** backup. **Import backup** replaces the current browser data. Wear dates follow the device calendar.
+The wear log, skips, forecast location and imported shelf are saved in localStorage for the browser profile and exact address you visit. They stay on that device until you transfer a **Settings → Export JSON** backup. **Import backup** replaces the current browser data. Wear dates follow the device calendar.
 
 ## Weather and recommendations
 
-[Open-Meteo](https://open-meteo.com/) supplies the local daily low, high, weather code and maximum wind speed. Sherwood Park, Alberta, is the default. Use the forecast button to search for another city. Picks still work with seasonal and occasion cues if weather is unavailable.
+[Open-Meteo](https://open-meteo.com/) supplies the local daily low, high, weather code and maximum wind speed. Sherwood Park, Alberta, is the default. The app remembers your latest forecast location. Device location uses browser permission on HTTPS or localhost. City search works without device location permission.
 
-`picks.js` exposes the advisory engine as `recommend({ collection, selectedOccasion, instruction, weather, date, wears })`. It returns the interpreted context and ranked fragrances with a one-line reason. Another recommendation provider can implement the same contract.
+Family, Flight, Office and Casual use a moderate projection ceiling. Requests like “nothing too strong” and “close quarters” lower the ceiling to soft. With a ceiling in effect, picks require a verified rating within the limit. The app shows fewer than three when the shelf has too few matches. An occasion-tagged fragrance ranks above a weather-only match.
+
+`picks.js` exposes the advisory engine as `recommend({ collection, selectedOccasion, instruction, weather, date, wears, skips })`. It returns the interpreted context and ranked fragrances with a one-line reason. Another recommendation provider can implement the same contract.
 
 The hero artwork was generated with the built-in ImageGen tool. The brief was a wide editorial photo of an unbranded amber perfume bottle on wine velvet with warm side light and dark negative space.

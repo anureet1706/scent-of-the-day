@@ -1,3 +1,20 @@
+import { fragranceKey } from './data.js';
+
+const moderateCeiling = new Set(['Family', 'Flight', 'Office', 'Casual']);
+const projectionRanks = { unknown: 0, soft: 1, moderate: 2, strong: 3 };
+
+export function projectionTier(fragrance) {
+  const label = (fragrance.projection ?? '').toLowerCase().replace(/[_-]+/g, ' ');
+  let reported = 0;
+  if (/\b(strong|heavy|above average|high|powerful|loud|enormous|beast(?: mode)?|room filling)\b/.test(label)) reported = 3;
+  else if (/\b(moderate|medium|average)\b/.test(label)) reported = 2;
+  else if (/\b(soft|low|light|weak|intimate|skin scent)\b/.test(label)) reported = 1;
+  const score = fragrance.projection_score;
+  const measured = Number.isFinite(score) && score >= 0 && score <= 10
+    ? (score < 5.5 ? 1 : score < 7.3 ? 2 : 3) : 0;
+  return Object.keys(projectionRanks)[Math.max(reported, measured)];
+}
+
 export function interpretInstruction(instruction, selectedOccasion) {
   const text = instruction.toLowerCase().replace(/[’‘]/g, "'");
   const signals = [
@@ -5,15 +22,15 @@ export function interpretInstruction(instruction, selectedOccasion) {
     ['Family', /\b(family|cousin|parents|in-laws|grandparents|relatives)\b/],
     ['Office', /\b(office|work meeting|coworkers|interview|at work|conference)\b/],
     ['Date', /\b(date night|a date|romantic|anniversary)\b/],
-    ['Evening out', /\b(formal|black tie|wedding|gala|night out|party|dinner)\b/],
-    ['Casual', /\b(casual|errands|hike|hiking|outdoors|outside)\b/],
+    ['Evening out', /\b(formal|black tie|wedding|gala|evening out|night out|party|dinner)\b/],
+    ['Casual', /\b(casual|errands|hike|hiking)\b/],
   ];
   const occasion = signals.find(([, pattern]) => pattern.test(text))?.[0] ?? selectedOccasion;
-  const close = /\b(close quarters|close[- ]?contact|confined|cramped|crowded|packed|small room)\b/.test(text);
-  const soft = close || occasion === 'Flight' ||
-    /\b(soft|subtle|light scent|low projection|quiet|skin scent|office[- ]safe|understated|overpowering|too strong|no strong|nothing strong|not strong|not too loud|not (?:anything )?heavy|scent[- ]sensitive|don.t want.{0,20}\b(strong|loud|heavy))\b/.test(text);
+  const close = /\b((?:close|tight)[- ]quarters|close[- ]?contact|confined|cramped|crowded|packed|(?:small|tight)[- ](?:room|space|area))\b/.test(text);
+  const soft = close ||
+    /\b(soft|subtle|light (?:scent|projection)|low[- ]projection|quiet|skin scent|office[- ]safe|understated|overpowering|too strong|no strong|nothing strong|not strong|not too loud|not (?:anything )?heavy|scent[- ]sensitive|don.t want.{0,20}\b(strong|loud|heavy))\b/.test(text);
   return {
-    occasion, close, soft,
+    occasion, close, soft, projectionCeiling: soft ? 'soft' : moderateCeiling.has(occasion) ? 'moderate' : null,
     formal: /\b(formal|black tie|wedding|gala|elegant|dressy)\b/.test(text),
     outdoors: /\b(outdoor[s]?|outside|hike|hiking|walk outdoors|windy)\b/.test(text),
     cold: /\b(cold|freezing|frigid|snowy)\b/.test(text),
@@ -39,15 +56,14 @@ function weatherFit(context, weather, month) {
   return { cold, hot, windy, season };
 }
 
-function evaluate(fragrance, context, conditions) {
+function evaluate(fragrance, projection, context, conditions) {
   const warm = notesMatching(fragrance.notes, warmNotes);
   const fresh = notesMatching(fragrance.notes, freshNotes);
   const gentle = notesMatching(fragrance.notes, gentleNotes);
   const polished = notesMatching(fragrance.notes, polishedNotes);
   const bold = notesMatching(fragrance.notes, boldNotes);
-  const projection = fragrance.projection?.toLowerCase() ?? '';
   const softProjection = projection === 'soft';
-  const strongProjection = /strong|above average/.test(projection);
+  const strongProjection = projection === 'strong';
   const trail = fragrance.projection_score;
   const moderateLow = projection === 'moderate' && Number.isFinite(trail) && trail <= 6.1;
   const officeFit = fragrance.occasions.includes('Office');
@@ -56,13 +72,12 @@ function evaluate(fragrance, context, conditions) {
   const exactSeason = fragrance.seasons.includes(conditions.season);
   const allSeasons = fragrance.seasons.includes('All seasons');
   const longWear = Number(fragrance.longevity) >= 8 || /long|excellent|all day/i.test(fragrance.longevity);
-  let score = (occasionFit ? 11 : 0) + (exactSeason ? 5 : allSeasons ? 4 : 0);
+  let score = exactSeason ? 5 : allSeasons ? 4 : 0;
 
-  if (context.soft || context.occasion === 'Office') {
+  if (context.projectionCeiling) {
     score += (flightFit ? 14 : 0) + (officeFit ? 6 : 0) + (gentle.length ? 5 : 0) +
       (fresh.length ? 2 : 0) - bold.length * (moderateLow ? 2 : 8);
     if (softProjection) score += context.soft ? 37 : 16;
-    if (strongProjection) score -= context.soft ? 65 : 22;
     if (projection === 'moderate' && Number.isFinite(trail)) {
       const priority = (context.soft ? 15 : 4) + (context.occasion === 'Flight' ? 7 : 0);
       score += Math.max(0, 7.3 - trail) * priority;
@@ -86,22 +101,11 @@ function evaluate(fragrance, context, conditions) {
     Flight: 'a flight', 'Evening out': 'an evening out',
   }[context.occasion];
   let reason;
-  if ((context.soft || context.occasion === 'Office') && softProjection) {
+  if (context.projectionCeiling && softProjection) {
     const space = context.close || context.occasion === 'Flight' ? 'close quarters' : setting;
     reason = 'Soft projection suits ' + space +
       (conditions.cold && warm.length && context.occasion !== 'Flight' ? ', with ' + descriptions(warm) + ' for a cold day' :
         gentle.length || fresh.length ? ', with ' + descriptions(gentle.length ? gentle : fresh) : '') + '.';
-  } else if (context.soft && moderateLow) {
-    const space = context.close || context.occasion === 'Flight' ? 'close quarters' : setting;
-    reason = 'Lower-end moderate projection for ' + space +
-      (gentle.length || fresh.length ? ', with ' + descriptions(gentle.length ? gentle : fresh) : '') + '.';
-  } else if (context.soft && !strongProjection && !bold.length && (gentle.length || fresh.length || flightFit || officeFit)) {
-    const space = context.close || context.occasion === 'Flight' ? 'close quarters' : 'a softer wear';
-    const projectionDetail = projection === 'moderate' ? 'reported projection is moderate' : 'projection is unverified';
-    reason = gentle.length || fresh.length
-      ? 'Light notes of ' + descriptions(gentle.length ? gentle : fresh) + ' for ' + space + '.'
-      : 'Tagged for ' + (flightFit ? 'flights' : 'the office') + ', a closer fit for ' + space + '.';
-    reason = reason.slice(0, -1) + ' (' + projectionDetail + ').';
   } else if (context.formal && polished.length) {
     reason = descriptions(polished) + ' give this a polished profile for a formal setting.';
   } else if (conditions.cold && warm.length) {
@@ -119,23 +123,30 @@ function evaluate(fragrance, context, conditions) {
   } else {
     reason = 'An alternative from your shelf' + (fragrance.notes.length ? ' with ' + descriptions(fragrance.notes) : '') + '.';
   }
-  return { fragrance, score, reason: reason[0].toUpperCase() + reason.slice(1) };
+  return { fragrance, occasionFit, score, reason: reason[0].toUpperCase() + reason.slice(1) };
 }
 
 // The UI consumes this ranked list and interpreted context. Another provider can
 // return the same result shape without changing the UI or the wear log.
-export function recommend({ collection, selectedOccasion, instruction, weather, date, wears }) {
+export function recommend({ collection, selectedOccasion, instruction, weather, date, wears, skips = [] }) {
   const context = interpretInstruction(instruction, selectedOccasion);
   const conditions = weatherFit(context, weather, date.getMonth());
   const recent = new Set(wears.map(entry => entry.fragranceId));
-  const ranked = collection.filter(fragrance => fragrance.status === 'owned').map(fragrance => {
-    const candidate = evaluate(fragrance, context, conditions);
+  const demoted = new Set(skips.filter(entry => entry.count >= 3).map(entry => entry.fragranceId));
+  const ranked = collection.flatMap(fragrance => {
+    if (fragrance.status !== 'owned') return [];
+    const projection = projectionTier(fragrance);
+    if (context.projectionCeiling && (
+      projection === 'unknown' || projectionRanks[projection] > projectionRanks[context.projectionCeiling]
+    )) return [];
+    const candidate = evaluate(fragrance, projection, context, conditions);
     if (recent.has(fragrance.id)) candidate.score -= 3;
-    return candidate;
-  }).sort((a, b) => b.score - a.score || a.fragrance.name.localeCompare(b.fragrance.name));
+    return [{ ...candidate, demoted: demoted.has(fragranceKey(fragrance)) }];
+  }).sort((a, b) => Number(b.occasionFit) - Number(a.occasionFit) ||
+    Number(a.demoted) - Number(b.demoted) || b.score - a.score || a.fragrance.name.localeCompare(b.fragrance.name));
   const profiles = new Set();
   const distinct = ranked.filter(({ fragrance }) => {
-    const profile = fragrance.profile_id || fragrance.id;
+    const profile = fragranceKey(fragrance);
     if (profiles.has(profile)) return false;
     profiles.add(profile);
     return true;
@@ -145,10 +156,21 @@ export function recommend({ collection, selectedOccasion, instruction, weather, 
 
 export function selectPicks(ranked, previous = [], seen = new Set()) {
   if (!previous.length) return ranked.slice(0, 3);
-  const prior = new Set(previous.map(pick => pick.fragrance.id));
-  const alternatives = ranked.filter(pick => !prior.has(pick.fragrance.id));
+  const prior = new Set(previous.map(pick => fragranceKey(pick.fragrance)));
+  const alternatives = ranked.filter(pick => !prior.has(fragranceKey(pick.fragrance)));
   const shortlist = alternatives.slice(0, 12);
-  const unseen = shortlist.filter(pick => !seen.has(pick.fragrance.id));
+  const unseen = shortlist.filter(pick => !seen.has(fragranceKey(pick.fragrance)));
   const chosen = unseen.length >= 3 ? unseen.slice(0, 3) : shortlist.slice(0, 3);
   return chosen.concat(previous.slice(0, 3 - chosen.length));
+}
+
+export function replacePick(ranked, shown, id) {
+  const index = shown.findIndex(pick => pick.fragrance.id === id);
+  if (index < 0) return shown;
+  const displayed = new Set(shown.map(pick => fragranceKey(pick.fragrance)));
+  const replacement = ranked.find(pick => !displayed.has(fragranceKey(pick.fragrance)));
+  const updated = [...shown];
+  if (replacement) updated.splice(index, 1, replacement);
+  else updated.splice(index, 1);
+  return updated;
 }

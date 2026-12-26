@@ -1,43 +1,83 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { displayName, normalizeCollection } from '../data.js';
-import { recommend, selectPicks } from '../picks.js';
+import { DEFAULT_CITY, OCCASIONS, displayName, fragranceKey, normalizeBackup, normalizeCollection, recordSkip } from '../data.js';
+import { projectionTier, recommend, replacePick, selectPicks } from '../picks.js';
 
 const collection = normalizeCollection(JSON.parse(readFileSync(new URL('../data/collection.json', import.meta.url))));
+const date = new Date(2026, 11, 25);
+const cold = { high: -5, low: -16, wind: 32, condition: 'Overcast' };
 const scenarios = [
-  { name: 'Cold, windy office day', occasion: 'Office', instruction: '', soft: false },
-  { name: 'Family dinner, nothing too strong', occasion: 'Family',
-    instruction: 'Dinner at my cousin’s with lots of family. I don’t want anything too strong.', soft: true },
+  { name: 'Family dinner on a cold, windy day', occasion: 'Family',
+    instruction: 'family dinner', ceiling: 'moderate', weather: cold },
   { name: 'Long flight, close quarters', occasion: 'Flight',
-    instruction: 'Long flight, close quarters.', soft: true },
+    instruction: 'long flight, close quarters', ceiling: 'soft', weather: cold },
+  { name: 'Office on a cold day', occasion: 'Office', instruction: '',
+    ceiling: 'moderate', weather: { ...cold, wind: 10 } },
 ];
 
 for (const scenario of scenarios) {
   const { context, ranked } = recommend({
     collection, selectedOccasion: scenario.instruction ? 'Casual' : scenario.occasion,
-    instruction: scenario.instruction,
-    weather: { high: -5, low: -16, wind: 32, condition: 'Overcast' },
-    date: new Date(2026, 11, 25), wears: [],
+    instruction: scenario.instruction, weather: scenario.weather, date, wears: [],
   });
   assert.equal(context.occasion, scenario.occasion);
-  assert.equal(context.soft, scenario.soft);
+  assert.equal(context.projectionCeiling, scenario.ceiling);
   const picks = selectPicks(ranked);
-  const seen = new Set(picks.map(pick => pick.fragrance.id));
+  const seen = new Set(picks.map(pick => fragranceKey(pick.fragrance)));
   const shuffled = selectPicks(ranked, picks, seen);
-  assert.equal(picks.length, 3);
-  assert.equal(new Set(picks.map(pick => pick.fragrance.profile_id)).size, 3);
-  assert.equal(shuffled.length, 3);
-  assert.ok(shuffled.every(pick => !picks.includes(pick)));
-  if (ranked.length >= 9) {
-    for (const pick of shuffled) seen.add(pick.fragrance.id);
-    assert.ok(selectPicks(ranked, shuffled, seen).every(pick => !seen.has(pick.fragrance.id)));
-  }
-  assert.ok(picks.every(pick => pick.fragrance.status === 'owned' && pick.reason.length > 0));
-  if (scenario.soft) {
-    assert.ok(picks.every(pick => !/strong|above average/i.test(pick.fragrance.projection)));
-  }
+  assert.ok(picks.length > 0);
+  assert.equal(picks.length, Math.min(3, ranked.length));
+  assert.equal(seen.size, picks.length);
+  assert.equal(shuffled.length, picks.length);
+  const allowed = scenario.ceiling === 'soft' ? ['soft'] : ['soft', 'moderate'];
+  assert.ok(ranked.every(({ fragrance }) => fragrance.status === 'owned' && allowed.includes(projectionTier(fragrance))));
+  if (ranked.length >= 6) assert.ok(shuffled.every(pick => !picks.includes(pick)));
+
   console.log('\n' + scenario.name);
   for (const { fragrance, reason } of picks) {
-    console.log(fragrance.house + ' · ' + displayName(fragrance) + ' — ' + reason);
+    console.log(fragrance.house + ' · ' + displayName(fragrance) + ' [' + projectionTier(fragrance) + '] — ' + reason);
+  }
+  if (picks.length < 3) console.log('Only ' + picks.length + ' fit this projection ceiling.');
+}
+
+const warm = { house: 'Fixture', status: 'owned', seasons: ['Winter'], notes: ['Amber', 'Tobacco', 'Vanilla'] };
+const fixture = normalizeCollection([
+  { ...warm, id: 'heavy', name: 'Heavy', occasions: OCCASIONS, projection: 'Heavy' },
+  { ...warm, id: 'conflicting', name: 'Conflicting ratings', occasions: OCCASIONS, projection: 'Moderate', projection_score: 8.2 },
+  { ...warm, id: 'unverified', name: 'Unverified', occasions: OCCASIONS, projection: 'unknown' },
+  { ...warm, id: 'weather', name: 'Warm weather fit', occasions: ['Date'], projection: 'Moderate' },
+  { ...warm, id: 'office', name: 'Office fit', occasions: ['Office'], projection: 'Moderate', notes: ['Lemon'], seasons: ['Summer'] },
+  { ...warm, id: 'second', name: 'Another office fit', occasions: ['Office'], projection: 'Moderate', notes: ['Amber'] },
+  { ...warm, id: 'soft', name: 'Quiet', occasions: OCCASIONS, projection: 'Soft', notes: ['Musk'] },
+]);
+const rank = (selectedOccasion, instruction = '', skips = []) => recommend({
+  collection: fixture, selectedOccasion, instruction, weather: cold, date, wears: [], skips,
+}).ranked;
+for (const occasion of ['Office', 'Family', 'Flight', 'Casual']) {
+  assert.ok(rank(occasion).every(({ fragrance }) => ['soft', 'moderate'].includes(projectionTier(fragrance))));
+}
+for (const occasion of ['Date', 'Evening out']) {
+  assert.ok(rank(occasion).some(({ fragrance }) => fragrance.id === 'heavy'));
+  for (const instruction of ['nothing too strong', 'close quarters', 'small space', 'something subtle']) {
+    assert.deepEqual(rank(occasion, instruction).map(({ fragrance }) => fragrance.id), ['soft']);
   }
 }
+const office = rank('Office');
+assert.ok(office.findIndex(pick => pick.fragrance.id === 'office') < office.findIndex(pick => pick.fragrance.id === 'weather'));
+const chosen = selectPicks(office);
+const skipped = chosen[1].fragrance;
+const replacement = replacePick(office, chosen, skipped.id);
+assert.equal(replacement.length, 3);
+assert.equal(replacement[0], chosen[0]);
+assert.equal(replacement[2], chosen[2]);
+assert.ok(!chosen.includes(replacement[1]));
+assert.deepEqual(replacePick(chosen, chosen, skipped.id), [chosen[0], chosen[2]]);
+
+const initial = { version: 1, settings: { city: DEFAULT_CITY, occasion: 'Office' }, wears: [], collection: null };
+const first = office[0].fragrance;
+let skips = normalizeBackup(initial).skips;
+for (let count = 0; count < 3; count++) skips = recordSkip(skips, first);
+const restored = normalizeBackup(JSON.parse(JSON.stringify({ ...initial, skips })));
+assert.equal(restored.skips[0].count, 3);
+assert.notEqual(rank('Office', '', restored.skips)[0].fragrance.id, first.id);
+console.log('\nProjection ceilings, occasion priority, targeted replacement, and skip backup checks passed.');

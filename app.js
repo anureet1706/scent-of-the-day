@@ -1,7 +1,8 @@
 import {
-  OCCASIONS, SEASONS, KINDS, dateKey, displayName, loadState, saveState, normalizeCollection, normalizeBackup,
+  OCCASIONS, SEASONS, KINDS, DEFAULT_CITY, dateKey, displayName, fragranceKey, loadState, saveState,
+  normalizeCollection, normalizeBackup, normalizeCity, recordSkip,
 } from './data.js';
-import { interpretInstruction, recommend, selectPicks } from './picks.js';
+import { interpretInstruction, recommend, replacePick, selectPicks } from './picks.js';
 import { findCities, getForecast } from './weather.js';
 import { summarizeWears } from './insights.js';
 
@@ -15,8 +16,10 @@ let forecast = null;
 let forecastRequest = 0;
 let forecastStatus = 'Loading forecast…';
 let forecastDay = dateKey();
+let locationRequest = 0;
 let shown = [];
 const shownInPlan = new Set();
+const skippedInPlan = new Set();
 let instruction = '';
 let draft = '';
 let toastTimer;
@@ -60,8 +63,31 @@ function artwork(fragrance) {
   const tone = /iris|powder|rose|musk/i.test(notes) ? ' soft' : /tea|citrus|fig|salt|juniper/i.test(notes) ? ' cool' : '';
   const icon = '<span class="scent-symbol" aria-hidden="true">✧</span>';
   if (!fragrance.photo_url) return '<span class="scent-icon' + tone + '">' + icon + '</span>';
-  return '<span class="scent-icon' + tone + '"><img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' +
+  return '<span class="scent-icon has-photo' + tone + '"><img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' +
     e(fragrance.photo_url) + '" alt="' + e(title(fragrance)) + '">' + icon.replace(' aria-hidden', ' hidden aria-hidden') + '</span>';
+}
+
+function fragranceMetadata(fragrance) {
+  const known = value => value && value.toLowerCase() !== 'unknown' ? value : '';
+  return {
+    'Notes': fragrance.notes.join(' · '),
+    'Longevity': typeof fragrance.longevity === 'number' ? fragrance.longevity + ' h' : known(fragrance.longevity),
+    'Projection': known(fragrance.projection),
+    'Scent family': known(fragrance.scent_family),
+    'Seasons': fragrance.seasons.join(', '),
+    'Occasions': fragrance.occasions.join(', '),
+    'Size': fragrance.size_ml ? fragrance.size_ml + ' mL' : '',
+    'Kind': known(fragrance.kind),
+  };
+}
+
+function fragranceDetails(id) {
+  const fragrance = owned().find(item => item.id === id);
+  if (!fragrance) return;
+  openModal(displayName(fragrance), '<div class="stack"><div class="detail-identity">' + artwork(fragrance) +
+    '<p class="eyebrow">' + e(fragrance.house) + '</p></div><dl class="fragrance-details">' +
+    Object.entries(fragranceMetadata(fragrance)).map(([name, value]) =>
+      '<div><dt>' + e(name) + '</dt><dd>' + e(value || 'Unknown') + '</dd></div>').join('') + '</dl></div>');
 }
 
 function pageHead(heading, description) {
@@ -86,44 +112,89 @@ function renderToday() {
   const date = formatDate(today(), { weekday: 'long', month: 'long', day: 'numeric' });
   view.innerHTML = '<section class="hero"><p class="eyebrow">' + e(date) + '</p>' +
     '<h1>Scent of the Day</h1>' +
-    '<button class="weather" data-settings title="Change forecast city">' + weatherHTML() + '</button></section>' +
+    '<button class="weather" data-location aria-haspopup="dialog" title="Change forecast location">' + weatherHTML() + '</button></section>' +
     '<section class="panel planner" aria-label="Today’s plans"><fieldset><legend>What’s the occasion?</legend><div class="chips">' +
     OCCASIONS.map(value => '<button class="chip" data-occasion="' + value + '" aria-pressed="' +
       (state.settings.occasion === value) + '">' + value + '</button>').join('') +
     '</div></fieldset><form id="instruction-form" class="inline-form"><label>Describe your plans' +
     '<input name="instruction" maxlength="400" placeholder="e.g. A quiet dinner" value="' + e(draft) +
     '"></label><button class="button primary">Find picks</button></form></section>' +
-    '<section aria-labelledby="picks-title"><div class="section-head"><div><h2 id="picks-title">Today’s picks</h2>' +
+    '<section aria-labelledby="picks-title"><div class="section-head"><div><h2 id="picks-title" tabindex="-1">Today’s picks</h2>' +
     '<p id="pick-context"></p></div><button class="button" data-shuffle>⇄ Shuffle</button></div>' +
-    '<div id="picks" class="pick-grid" aria-live="polite"></div></section>' +
+    '<div id="picks" class="pick-grid" aria-live="polite"></div><p id="picks-limit" class="shelf-caption" hidden></p></section>' +
     '<p class="shelf-caption" id="shelf-caption"></p>';
   renderPicks();
 }
 
-function renderPicks({ shuffle = false, replace = false } = {}) {
+function resetPicks() {
+  shown = [];
+  shownInPlan.clear();
+  skippedInPlan.clear();
+}
+
+function pickCard({ fragrance, reason }) {
+  return '<article class="pick"><h3><button class="pick-top" data-details="' + e(fragrance.id) +
+    '" aria-haspopup="dialog" aria-label="Details for ' + e(title(fragrance)) + '">' + artwork(fragrance) +
+    '<span class="pick-title"><span class="eyebrow">' + e(fragrance.house) + '</span><span>' +
+    e(displayName(fragrance)) + '</span></span></button></h3><p class="reason">' + e(reason) +
+    '</p><div class="pick-actions">' + wearButton(fragrance) +
+    '<button class="button skip-button" data-skip="' + e(fragrance.id) +
+    '" aria-label="Not this one · ' + e(title(fragrance)) + '">Not this one</button></div></article>';
+}
+
+function renderPicks({ shuffle = false, replace = false, skippedButton = null } = {}) {
   if (page !== 'today') return;
   const result = recommend({
     collection: owned(), selectedOccasion: state.settings.occasion, instruction, weather: forecast,
-    date: new Date(), wears: state.wears.filter(entry => entry.date === today()),
+    date: new Date(), wears: state.wears.filter(entry => entry.date === today()), skips: state.skips,
   });
-  if (shuffle || replace || !shown.length) {
-    if (!shuffle) shownInPlan.clear();
-    shown = selectPicks(result.ranked, shuffle ? shown : [], shownInPlan);
-    for (const pick of shown) shownInPlan.add(pick.fragrance.id);
+  const ranked = result.ranked.filter(pick => !skippedInPlan.has(fragranceKey(pick.fragrance)));
+  const previous = shown;
+  if (skippedButton) {
+    shown = replacePick(ranked, shown, skippedButton.dataset.skip);
+  } else if (shuffle || replace || !shown.length) {
+    shown = selectPicks(ranked, shuffle ? shown : [], shownInPlan);
   }
+  for (const pick of shown) shownInPlan.add(fragranceKey(pick.fragrance));
+  const ceiling = result.context.projectionCeiling;
   const context = [result.context.occasion,
-    result.context.soft ? 'Low projection preferred' : '',
+    ceiling === 'soft' ? 'Soft projection only' : ceiling === 'moderate' ? 'Up to moderate projection' : '',
     result.context.formal ? 'Formal' : '',
     result.context.outdoors ? 'Outdoors' : ''].filter(Boolean).join(' · ');
   view.querySelector('#pick-context').textContent = context;
-  view.querySelector('[data-shuffle]').disabled = result.ranked.length <= 3;
-  view.querySelector('#picks').innerHTML = shown.length ? shown.map(({ fragrance, reason }) =>
-    '<article class="pick"><div class="pick-top">' + artwork(fragrance) + '<div><p class="eyebrow">' +
-    e(fragrance.house) + '</p><h3>' + e(displayName(fragrance)) + '</h3></div></div><p class="reason">' +
-    e(reason) + '</p>' + wearButton(fragrance) + '</article>').join('') :
-    '<p class="empty">' + e(bundledError && state.collection === null ? bundledError : 'Import a collection with owned fragrances to see picks.') + '</p>';
+  view.querySelector('[data-shuffle]').disabled = ranked.length <= shown.length;
+  const grid = view.querySelector('#picks');
+  if (!shown.length) {
+    let message = 'Import a collection with owned fragrances to see picks.';
+    if (bundledError && state.collection === null) message = bundledError;
+    else if (owned().length) message = ceiling ? 'No more fragrances fit this projection limit.' : 'No more fragrances fit this plan.';
+    grid.innerHTML = '<p class="empty">' + e(message) + '</p>';
+  } else if (skippedButton) {
+    const index = previous.findIndex(pick => pick.fragrance.id === skippedButton.dataset.skip);
+    const card = skippedButton.closest('.pick');
+    if (shown.length === previous.length) card.outerHTML = pickCard(shown[index]);
+    else card.remove();
+  } else {
+    grid.innerHTML = shown.map(pickCard).join('');
+  }
+  if (skippedButton) {
+    const index = previous.findIndex(pick => pick.fragrance.id === skippedButton.dataset.skip);
+    const next = grid.children[Math.min(index, shown.length - 1)]?.querySelector('[data-skip]');
+    (next ?? view.querySelector('#picks-title')).focus({ preventScroll: true });
+  }
+  const limit = view.querySelector('#picks-limit');
+  limit.hidden = !shown.length || shown.length === 3;
+  limit.textContent = shown.length === 1 ? 'One eligible fragrance available for this plan.' :
+    shown.length + ' eligible fragrances available for this plan.';
   view.querySelector('#shelf-caption').innerHTML = (state.collection === null ? 'Bundled shelf' : 'Imported shelf') +
     ' · ' + owned().length + ' owned <span aria-hidden="true">·</span> <button class="text-button" data-import>Import collection</button>';
+}
+
+function skipPick(button) {
+  const pick = shown.find(item => item.fragrance.id === button.dataset.skip);
+  if (!pick || !persist({ ...state, skips: recordSkip(state.skips, pick.fragrance) })) return;
+  skippedInPlan.add(fragranceKey(pick.fragrance));
+  renderPicks({ skippedButton: button });
 }
 
 async function refreshWeather() {
@@ -172,15 +243,16 @@ function renderCollectionResults() {
     (!filters.occasion || item.occasions.includes(filters.occasion)))
     .sort((a, b) => title(a).localeCompare(title(b)));
   view.querySelector('#collection-count').textContent = results.length + ' of ' + owned().length + ' owned fragrances';
-  view.querySelector('#collection-results').innerHTML = results.length ? results.map(item =>
-    '<article class="collection-card">' + (item.photo_url ? artwork(item) : '') + '<div><p class="eyebrow">' + e(item.house) +
-    '</p><h3>' + e(displayName(item)) + '</h3></div><p class="tag">' + e([item.kind, item.size_ml ? item.size_ml + ' mL' : '',
-      item.longevity && item.longevity !== 'unknown' ? (typeof item.longevity === 'number' ? item.longevity + ' h' : item.longevity) : '',
-      item.projection && item.projection !== 'unknown' ? item.projection + ' projection' : '',
-      item.scent_family !== 'unknown' ? item.scent_family : ''].filter(Boolean).join(' · ')) +
-    '</p><p class="reason">' + e(item.notes.join(' · ')) + '</p><p class="tag">' +
-    e([item.seasons.join(', '), item.occasions.join(', ')].filter(Boolean).join(' · ')) + '</p>' +
-    wearButton(item) + '</article>').join('') : '<p class="empty">No owned fragrances match these filters.</p>';
+  view.querySelector('#collection-results').innerHTML = results.length ? results.map(item => {
+    const fields = fragranceMetadata(item);
+    const profile = [fields.Kind, fields.Size, fields.Longevity,
+      fields.Projection ? fields.Projection + ' projection' : '', fields['Scent family']].filter(Boolean).join(' · ');
+    return '<article class="collection-card">' + (item.photo_url ? artwork(item) : '') + '<div><p class="eyebrow">' + e(item.house) +
+      '</p><h3>' + e(displayName(item)) + '</h3></div><p class="tag">' + e(profile) +
+      '</p><p class="reason">' + e(fields.Notes) + '</p><p class="tag">' +
+      e([fields.Seasons, fields.Occasions].filter(Boolean).join(' · ')) + '</p>' +
+      wearButton(item) + '</article>';
+  }).join('') : '<p class="empty">No owned fragrances match these filters.</p>';
 }
 
 function openModal(heading, content) {
@@ -190,22 +262,74 @@ function openModal(heading, content) {
 }
 
 function settings() {
-  openModal('Settings', '<div class="stack"><form id="city-form" class="inline-form">' +
-    '<label>Forecast city<input name="city" maxlength="100" required value="' + e(state.settings.city.label) +
-    '"></label><button class="button">Search cities</button></form><div id="city-results" aria-live="polite"></div>' +
-    '<p class="muted">Weather by <a class="text-button" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></p>' +
-    '<section class="settings-block"><h3>Collection</h3><p class="muted">Load your collection JSON on this device.</p>' +
+  openModal('Settings', '<div class="stack">' +
+    '<section><h3>Collection</h3><p class="muted">Load your collection JSON on this device.</p>' +
     '<div class="actions"><button class="button" data-import>Import collection</button></div></section>' +
-    '<section class="settings-block"><h3>Backup</h3><p class="muted">Save or restore this device’s shelf, settings and wear log.</p>' +
+    '<section class="settings-block"><h3>Backup</h3><p class="muted">Save or restore this device’s shelf, settings, wear log and skip history.</p>' +
     '<div class="actions"><button class="button" data-export>Export JSON</button>' +
     '<button class="button" data-restore>Import backup</button></div></section></div>');
+}
+
+function locationPicker() {
+  openModal('Forecast location', '<div class="stack"><p>Current forecast for <strong>' +
+    e(state.settings.city.label) + '</strong></p><div class="actions">' +
+    '<button class="button primary" data-current-location>Use my current location</button>' +
+    '<button class="button" data-default-city>Reset to Sherwood Park</button></div>' +
+    '<form id="city-form" class="inline-form"><label>City<input type="search" name="city" maxlength="100" required ' +
+    'placeholder="e.g. Edmonton, Alberta"></label><button class="button">Search cities</button></form>' +
+    '<div id="city-results" aria-live="polite"></div>' +
+    '<p class="muted">Weather by <a class="text-button" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></p></div>');
+}
+
+function setForecastCity(city) {
+  if (!persist({ ...state, settings: { ...state.settings, city } })) return false;
+  locationRequest += 1;
+  modal.close();
+  shown = [];
+  forecast = null;
+  forecastStatus = 'Loading forecast…';
+  render();
+  refreshWeather();
+  view.querySelector('[data-location]')?.focus({ preventScroll: true });
+  toast('Forecast location updated.');
+  return true;
+}
+
+function useCurrentLocation(button) {
+  const request = ++locationRequest;
+  const result = modalContent.querySelector('#city-results');
+  if (!navigator.geolocation) {
+    result.textContent = 'Location is unavailable here. Search for your city instead.';
+    return;
+  }
+  button.disabled = true;
+  result.textContent = 'Finding your location…';
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+    if (request !== locationRequest || !modal.open || !button.isConnected) return;
+    button.disabled = false;
+    const city = normalizeCity({
+      label: 'Current location',
+      latitude: Number(coords.latitude.toFixed(3)),
+      longitude: Number(coords.longitude.toFixed(3)),
+    });
+    if (!city) {
+      result.textContent = 'Location is unavailable. Search for your city instead.';
+      return;
+    }
+    if (!setForecastCity(city)) result.textContent = 'Your location could not be saved.';
+  }, error => {
+    if (request !== locationRequest || !modal.open || !button.isConnected) return;
+    button.disabled = false;
+    result.textContent = error.code === 1 ? 'Location access was denied. You can search for a city instead.' :
+      'Could not get your location. Try again or search for a city.';
+  }, { timeout: 10000, maximumAge: 120000 });
 }
 
 function importDialog(backup = false) {
   openModal(backup ? 'Import backup' : 'Import collection',
     '<form class="stack" id="import-form" data-backup="' + backup + '">' +
-    '<p class="muted">' + (backup ? 'This replaces your current wear log, city and imported shelf.' :
-      'This replaces the shelf on this device. Your wear log is kept.') + '</p>' +
+    '<p class="muted">' + (backup ? 'This replaces your current wear log, skip history, city and imported shelf.' :
+      'This replaces the shelf on this device. Your wear log and skip history are kept.') + '</p>' +
     '<label>JSON file<input type="file" name="file" accept=".json,application/json" required></label>' +
     '<p class="form-status" role="status"></p><div class="actions"><button class="button primary">' +
     (backup ? 'Restore backup' : 'Replace collection') + '</button><button type="button" class="button" data-close>Cancel</button></div></form>');
@@ -225,7 +349,7 @@ async function importFile(form) {
     const updated = backup ? normalizeBackup(raw) : { ...state, collection: normalizeCollection(raw) };
     if (!persist(updated)) return;
     Object.keys(filters).forEach(key => { filters[key] = ''; });
-    shown = [];
+    resetPicks();
     modal.close();
     if (backup) {
       instruction = '';
@@ -254,31 +378,24 @@ function exportBackup() {
 
 async function searchCities(form) {
   const result = modalContent.querySelector('#city-results');
+  const request = ++locationRequest;
+  modalContent.querySelector('[data-current-location]').disabled = false;
   result.textContent = 'Searching…';
   const query = form.elements.city.value.trim();
-  const pending = String(Number(result.dataset.request || 0) + 1);
-  result.dataset.request = pending;
   try {
     const cities = await findCities(query);
-    if (result.dataset.request !== pending) return;
+    if (request !== locationRequest || !modal.open || !form.isConnected) return;
     result.textContent = cities.length ? '' : 'No matching cities. Try the city name by itself.';
     for (const city of cities) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'button search-result';
       button.textContent = city.label;
-      button.addEventListener('click', () => {
-        if (!persist({ ...state, settings: { ...state.settings, city } })) return;
-        modal.close();
-        shown = [];
-        render();
-        refreshWeather();
-        toast('Forecast city updated.');
-      });
+      button.addEventListener('click', () => setForecastCity(city));
       result.append(button);
     }
   } catch (error) {
-    if (result.dataset.request === pending) result.textContent = error.message;
+    if (request === locationRequest && modal.open && form.isConnected) result.textContent = error.message;
   }
 }
 
@@ -398,6 +515,7 @@ function statsList(items, empty) {
 
 function renderInsights() {
   const stats = summarizeWears(owned(), state.wears, today());
+  const skipped = [...state.skips].sort((a, b) => b.count - a.count || title(a).localeCompare(title(b)));
   const days = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
   const calendar = '<div class="calendar" aria-label="Four-week wear calendar">' +
     days.map(day => '<span class="muted">' + day + '</span>').join('') +
@@ -417,7 +535,10 @@ function renderInsights() {
     '<section class="panel"><h2>Neglected shelf</h2><p class="muted">Last worn 60 or more days ago.</p>' +
     statsList(stats.neglected.map(item => [item.name, item.days + ' days']), 'No fragrances are overdue.') +
     (stats.never.length ? '<details><summary>' + stats.never.length + ' never logged</summary>' +
-      statsList(stats.never.map(name => [name, '']), '') + '</details>' : '') + '</section></div>';
+      statsList(stats.never.map(name => [name, '']), '') + '</details>' : '') + '</section>' +
+    '<section class="panel"><h2>Skipped picks</h2>' +
+    statsList(skipped.map(entry => [title(entry), entry.count + (entry.count === 1 ? ' skip' : ' skips') +
+      (entry.count >= 3 ? ' · Lower priority' : '')]), 'Use Not this one to track skips.') + '</section></div>';
 }
 
 function render() {
@@ -436,9 +557,14 @@ function render() {
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
-  if (button.id === 'settings-button' || button.hasAttribute('data-settings')) settings();
+  if (button.id === 'settings-button') settings();
+  if (button.hasAttribute('data-location')) locationPicker();
+  if (button.hasAttribute('data-current-location')) useCurrentLocation(button);
+  if (button.hasAttribute('data-default-city')) setForecastCity(DEFAULT_CITY);
   if (button.hasAttribute('data-close')) modal.close();
   if (button.hasAttribute('data-shuffle')) renderPicks({ shuffle: true });
+  if (button.hasAttribute('data-skip')) skipPick(button);
+  if (button.hasAttribute('data-details')) fragranceDetails(button.dataset.details);
   if (button.hasAttribute('data-import')) importDialog();
   if (button.hasAttribute('data-restore')) importDialog(true);
   if (button.hasAttribute('data-export')) exportBackup();
@@ -452,7 +578,8 @@ document.addEventListener('click', event => {
     instruction = draft = '';
     view.querySelector('input[name="instruction"]').value = '';
     for (const chip of view.querySelectorAll('[data-occasion]')) chip.setAttribute('aria-pressed', String(chip === button));
-    renderPicks({ replace: true });
+    resetPicks();
+    renderPicks();
   }
 });
 
@@ -461,15 +588,17 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   if (form.id === 'instruction-form') {
     instruction = draft = form.elements.instruction.value.trim();
-    renderPicks({ replace: true });
+    resetPicks();
+    renderPicks();
   }
   if (form.id === 'city-form') searchCities(form);
   if (form.id === 'import-form') importFile(form);
   if (form.id === 'wear-form') saveWear(form);
 });
 
-view.addEventListener('error', event => {
-  if (event.target instanceof HTMLImageElement) {
+document.addEventListener('error', event => {
+  if (event.target instanceof HTMLImageElement && event.target.parentElement?.matches('.scent-icon')) {
+    event.target.parentElement.classList.remove('has-photo');
     event.target.nextElementSibling.hidden = false;
     event.target.remove();
   }
@@ -492,7 +621,7 @@ window.addEventListener('hashchange', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && forecastDay !== today()) {
-    shown = [];
+    resetPicks();
     render();
     refreshWeather();
   }
