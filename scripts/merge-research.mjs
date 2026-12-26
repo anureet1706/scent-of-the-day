@@ -25,6 +25,21 @@ function sanitizeSources(sources) {
   })).filter(source => source.supports.length);
 }
 
+function writeInventory() {
+  for (const row of inventory) {
+    const source = row.sources.find(item => item.supports.includes('projection') &&
+      /(^|\.)parfumo\.(com|de)$/i.test(new URL(item.url).hostname) &&
+      /\b(?:sillage\s*[:=]?\s*\d+(?:\.\d+)?\s*\/10|\d+(?:\.\d+)?\s*\/10\s+sillage)\b/i.test(item.evidence ?? ''));
+    const rating = source?.evidence.match(/\bsillage\s*[:=]?\s*(\d+(?:\.\d+)?)\s*\/10\b|\b(\d+(?:\.\d+)?)\s*\/10\s+sillage\b/i);
+    const score = Number(rating?.[1] ?? rating?.[2]);
+    if (score >= 0 && score <= 10 && row.projection !== 'unknown') row.projection_score = score;
+    else delete row.projection_score;
+  }
+  const json = '[\n' + inventory.map(row => '  ' + JSON.stringify(row)).join(',\n') + '\n]\n';
+  if (/[$€£]\s*\d/.test(json)) throw new Error('Remove financial content from the research evidence.');
+  writeFileSync(inventoryURL, json);
+}
+
 function applyResearch(research, first, last) {
   if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last > inventory.length || first > last) {
     throw new Error('Choose a valid one-based range.');
@@ -43,7 +58,8 @@ function applyResearch(research, first, last) {
     const evidence = new Set(sources.flatMap(source => source.supports));
 
     for (const field of fields) {
-      const value = metadata[field] ?? 'unknown';
+      if (!Object.hasOwn(metadata, field)) continue;
+      const value = metadata[field];
       if (value !== 'unknown') {
         const valid = lists.has(field) ? Array.isArray(value) && value.length > 0 &&
           value.every(item => typeof item === 'string' && item.trim()) :
@@ -56,12 +72,15 @@ function applyResearch(research, first, last) {
       row[field] = value;
     }
     if (reference) row.profile_id = inventory[reference - 1].id;
-    row.sources = sources;
+    const retainedSources = row.sources.map(source => ({
+      ...source,
+      supports: source.supports.filter(field => !Object.hasOwn(metadata, field)),
+    })).filter(source => source.supports.length);
+    const uniqueSources = new Map([...retainedSources, ...sources].map(source => [JSON.stringify(source), source]));
+    row.sources = [...uniqueSources.values()];
     row.research_reviewed = true;
   }
-  const json = '[\n' + inventory.map(row => '  ' + JSON.stringify(row)).join(',\n') + '\n]\n';
-  if (/[$€£]\s*\d/.test(json)) throw new Error('Remove financial content from the research evidence.');
-  writeFileSync(inventoryURL, json);
+  writeInventory();
 }
 
 const reviewed = () => inventory.filter(row => row.research_reviewed).length;

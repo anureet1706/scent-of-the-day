@@ -47,7 +47,9 @@ function evaluate(fragrance, context, conditions) {
   const bold = notesMatching(fragrance.notes, boldNotes);
   const projection = fragrance.projection?.toLowerCase() ?? '';
   const softProjection = projection === 'soft';
-  const strongProjection = projection.includes('strong');
+  const strongProjection = /strong|above average/.test(projection);
+  const trail = fragrance.projection_score;
+  const moderateLow = projection === 'moderate' && Number.isFinite(trail) && trail <= 6.1;
   const officeFit = fragrance.occasions.includes('Office');
   const flightFit = fragrance.occasions.includes('Flight');
   const occasionFit = fragrance.occasions.includes(context.occasion);
@@ -58,9 +60,12 @@ function evaluate(fragrance, context, conditions) {
 
   if (context.soft || context.occasion === 'Office') {
     score += (flightFit ? 14 : 0) + (officeFit ? 6 : 0) + (gentle.length ? 5 : 0) +
-      (fresh.length ? 2 : 0) - bold.length * 8;
+      (fresh.length ? 2 : 0) - bold.length * (moderateLow ? 2 : 8);
     if (softProjection) score += context.soft ? 37 : 16;
     if (strongProjection) score -= context.soft ? 65 : 22;
+    if (projection === 'moderate' && Number.isFinite(trail)) {
+      score += Math.max(0, 7.3 - trail) * (context.soft ? 15 : 4);
+    }
   }
   if (context.formal) {
     score += (polished.length ? 10 : 0) +
@@ -85,6 +90,10 @@ function evaluate(fragrance, context, conditions) {
     reason = 'Soft projection suits ' + space +
       (conditions.cold && warm.length && context.occasion !== 'Flight' ? ', with ' + descriptions(warm) + ' for a cold day' :
         gentle.length || fresh.length ? ', with ' + descriptions(gentle.length ? gentle : fresh) : '') + '.';
+  } else if (context.soft && moderateLow) {
+    const space = context.close || context.occasion === 'Flight' ? 'close quarters' : setting;
+    reason = 'Lower-end moderate projection for ' + space +
+      (gentle.length || fresh.length ? ', with ' + descriptions(gentle.length ? gentle : fresh) : '') + '.';
   } else if (context.soft && !strongProjection && !bold.length && (gentle.length || fresh.length || flightFit || officeFit)) {
     const space = context.close || context.occasion === 'Flight' ? 'close quarters' : 'a softer wear';
     const projectionDetail = projection === 'moderate' ? 'reported projection is moderate' : 'projection is unverified';
@@ -95,8 +104,9 @@ function evaluate(fragrance, context, conditions) {
   } else if (context.formal && polished.length) {
     reason = descriptions(polished) + ' give this a polished profile for a formal setting.';
   } else if (conditions.cold && warm.length) {
-    const condition = conditions.windy ? 'Cold and windy' : 'Cold weather';
-    reason = condition + ' favors warm notes of ' + descriptions(warm) + '.';
+    const day = conditions.windy ? 'a cold, windy day' : 'a cold day';
+    reason = 'Warm notes of ' + descriptions(warm) + ' suit ' + day +
+      (occasionFit ? ', and it’s tagged for ' + setting : '') + '.';
   } else if (conditions.hot && fresh.length) {
     reason = 'Fresh notes of ' + descriptions(fresh) + ' suit a hot day.';
   } else if (occasionFit && (exactSeason || allSeasons)) {

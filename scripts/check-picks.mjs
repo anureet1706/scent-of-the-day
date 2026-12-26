@@ -34,7 +34,7 @@ for (const scenario of scenarios) {
   }
   assert.ok(picks.every(pick => pick.fragrance.status === 'owned' && pick.reason.length > 0));
   if (scenario.soft) {
-    assert.ok(picks.every(pick => !/strong/i.test(pick.fragrance.projection)));
+    assert.ok(picks.every(pick => !/strong|above average/i.test(pick.fragrance.projection)));
   }
   console.log('\n' + scenario.name);
   for (const { fragrance, reason } of picks) {

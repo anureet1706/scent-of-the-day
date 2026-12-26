@@ -60,7 +60,7 @@ function artwork(fragrance) {
   const tone = /iris|powder|rose|musk/i.test(notes) ? ' soft' : /tea|citrus|fig|salt|juniper/i.test(notes) ? ' cool' : '';
   const icon = '<span class="scent-symbol" aria-hidden="true">✧</span>';
   if (!fragrance.photo_url) return '<span class="scent-icon' + tone + '">' + icon + '</span>';
-  return '<span class="scent-icon' + tone + '"><img loading="lazy" referrerpolicy="no-referrer" src="' +
+  return '<span class="scent-icon' + tone + '"><img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' +
     e(fragrance.photo_url) + '" alt="' + e(title(fragrance)) + '">' + icon.replace(' aria-hidden', ' hidden aria-hidden') + '</span>';
 }
 

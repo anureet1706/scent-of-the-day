@@ -78,6 +78,8 @@ export function normalizeCollection(input) {
       occasions: tags(record.occasions, OCCASIONS, { work: 'Office', 'office safe': 'Office', 'date night': 'Date', 'family gathering': 'Family', travel: 'Flight', evening: 'Evening out', formal: 'Evening out' }),
       longevity: Number.isFinite(record.longevity) ? record.longevity : clean(record.longevity),
       projection: clean(record.projection),
+      projection_score: Number.isFinite(record.projection_score) && record.projection_score >= 0 && record.projection_score <= 10
+        ? record.projection_score : null,
       scent_family: clean(record.scent_family),
       notes: key(record.notes) === 'unknown' ? [] : noteList(record.notes),
       photo_url: photoURL(record.photo_url),

@@ -23,7 +23,7 @@ To open it on a phone connected to the same trusted Wi-Fi, set `HOST=0.0.0.0` fo
 
 ## Data and backups
 
-`data/collection.json` is the bundled shelf. To load another shelf without changing files, choose **Import collection** in the app. A collection file is a JSON array with `id`, `house`, `name`, `kind`, `size_ml`, `seasons`, `occasions`, `longevity`, `notes`, `photo_url`, `status` and `want_full_bottle` fields. The app also accepts `projection`, `scent_family` and `profile_id`. Only records marked `owned` enter the app. Unsupported fields are discarded on import.
+`data/collection.json` is the bundled shelf. To load another shelf without changing files, choose **Import collection** in the app. A collection file is a JSON array with `id`, `house`, `name`, `kind`, `size_ml`, `seasons`, `occasions`, `longevity`, `notes`, `photo_url`, `status` and `want_full_bottle` fields. The app also accepts `projection`, `projection_score`, `scent_family` and `profile_id`. Only records marked `owned` enter the app. Unsupported fields are discarded on import.
 
 Keep raw exports outside the repository. To replace the bundled file, save a curated JSON array containing just the shelf fields above and optional source citations. Preserve IDs when editing existing items so their wear history stays linked.
 
@@ -37,6 +37,8 @@ The bundled inventory preserves the 133 rows from the supplied export, including
 2. Prefer official brand pages for names, notes and product images. Use Parfumo and Fragrantica for community performance and wearability evidence. Preserve an exact page link and the supported fields in the row's `sources` array. Treat a named season or setting as a source's recommendation.
 3. Record longevity and projection independently. Keep community scores on their original scale and identify the source. Where a Parfumo aggregate is used for projection, the sillage score is classified as Soft below 5.5, Moderate from 5.5 to below 7.3, Strong from 7.3 to below 8, or Very strong from 8 upward. Leave any unsupported field `unknown`.
 4. Prefer the direct HTTPS image from the verified product or database page. Verify that it depicts the same edition. Work in small batches and commit the curated JSON and any progress changes here.
+
+The current review uses official brand pages and Parfumo. Fragrantica blocked automated access. The local `data/research/` folder is ignored by Git. The curated file retains the evidence used by the app. When Parfumo reports a numeric sillage rating, the app favors the lower end of the rating scale for a low-projection request.
 
 - `data/collection.json` contains the shelf, enrichment and source links. Row order follows the supplied inventory.
 - `scripts/merge-research.mjs` merges a batch keyed by one-based inventory row number. Give each verified field a matching entry in `sources[].supports`. Omitted fields retain their current values, while an explicit `unknown` clears a field. If a record is the same fragrance in another format, use `{"same_as": 7}` with its verified profile in the same batch file. Run `node scripts/merge-research.mjs merge path/to/research.json 1 22` for a range.
