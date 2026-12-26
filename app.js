@@ -141,7 +141,8 @@ function renderToday() {
     '<section aria-labelledby="picks-title"><div class="section-head"><div><h2 id="picks-title" tabindex="-1">Today’s picks</h2>' +
     '<p id="pick-context" aria-live="polite"></p></div><button class="button" data-shuffle>⇄ Shuffle</button></div>' +
     '<div id="intent-chips" class="intent-chips" aria-label="Search criteria" hidden></div>' +
-    '<div id="picks" class="pick-grid" aria-live="polite"></div><p id="picks-limit" class="shelf-caption" hidden></p></section>' +
+    '<div id="picks" class="pick-grid" aria-live="polite"></div><p id="picks-limit" class="shelf-caption" role="status" hidden></p>' +
+    '<section id="near-misses" class="near-misses" aria-labelledby="near-title" hidden></section></section>' +
     '<p class="shelf-caption" id="shelf-caption"></p>';
   renderPicks();
 }
@@ -152,15 +153,37 @@ function resetPicks() {
   skippedInPlan.clear();
 }
 
-function pickCard({ fragrance, reason }) {
-  return '<article class="pick"><h3><button class="pick-top" data-details="' + e(fragrance.id) +
+function pickCard({ fragrance, reason, projection, longevity, nearMiss }) {
+  const projectionLabel = { soft: 'Soft projection', moderate: 'Moderate projection', strong: 'Strong projection', unknown: 'Projection unknown' }[projection];
+  return '<article class="pick' + (nearMiss ? ' near-pick' : '') + '">' +
+    (nearMiss ? '<p class="near-note">' + e(nearMiss) + '</p>' : '') +
+    '<h3><button class="pick-top" data-details="' + e(fragrance.id) +
     '" aria-haspopup="dialog" aria-label="Details for ' + e(fragranceLabel(fragrance)) + '">' + artwork(fragrance) +
     '<span class="pick-title"><span class="eyebrow">' + e(fragrance.house) + '</span><span>' +
     e(displayName(fragrance)) + '</span><span class="tag">' + e(formatLabel(fragrance)) +
-    '</span></span></button></h3><p class="reason">' + e(reason) +
-    '</p><div class="pick-actions">' + wearButton(fragrance) +
-    '<button class="button skip-button" data-skip="' + e(fragrance.id) +
-    '" aria-label="Not this one · ' + e(fragranceLabel(fragrance)) + '">Not this one</button></div></article>';
+    '</span></span></button></h3><p class="performance"><span>' + e(projectionLabel) + '</span><span>' +
+    e('Longevity ' + longevity.label.toLowerCase()) + '</span></p><p class="reason">' + e(reason) +
+    '</p><div class="pick-actions">' + wearButton(fragrance) + (nearMiss ? '' :
+      '<button class="button skip-button" data-skip="' + e(fragrance.id) +
+      '" aria-label="Not this one · ' + e(fragranceLabel(fragrance)) + '">Not this one</button>') + '</div></article>';
+}
+
+function renderPickAlternatives(result) {
+  const section = view.querySelector('#near-misses');
+  const limit = view.querySelector('#picks-limit');
+  const count = shown.length;
+  const constrained = result.context.projectionCeiling === 'soft' ? 'your soft projection limit' :
+    result.context.projectionCeiling === 'moderate' ? 'your moderate projection limit' : '';
+  const requirements = [constrained, result.context.long ? 'the longevity minimum' : '',
+    result.context.avoid.length ? 'your exclusions' : ''].filter(Boolean);
+  const criteria = requirements.length ? requirements.join(' and ') : 'this plan';
+  limit.hidden = count >= 3 || !owned().length;
+  limit.textContent = count === 1 ? 'Only one fragrance on your shelf meets ' + criteria + '.' :
+    count === 2 ? 'Only two fragrances on your shelf meet ' + criteria + '.' :
+      'No fragrances on your shelf meet ' + criteria + '.';
+  const near = count < 3 ? result.nearMisses.filter(pick => !skippedInPlan.has(fragranceKey(pick.fragrance))).slice(0, 3 - count) : [];
+  section.hidden = near.length === 0;
+  section.innerHTML = near.length ? '<h3 id="near-title">Near misses</h3><div class="pick-grid">' + near.map(pickCard).join('') + '</div>' : '';
 }
 
 function renderPicks({ shuffle = false, replace = false, skippedButton = null } = {}) {
@@ -181,7 +204,6 @@ function renderPicks({ shuffle = false, replace = false, skippedButton = null } 
     shown = selectPicks(ranked, shuffle ? shown : [], shownInPlan);
   }
   for (const pick of shown) shownInPlan.add(fragranceKey(pick.fragrance));
-  const ceiling = result.context.projectionCeiling;
   const caption = view.querySelector('#pick-context');
   caption.textContent = contextCaption(result.context);
   caption.hidden = !caption.textContent;
@@ -193,9 +215,7 @@ function renderPicks({ shuffle = false, replace = false, skippedButton = null } 
   view.querySelector('[data-shuffle]').disabled = ranked.length <= shown.length;
   const grid = view.querySelector('#picks');
   if (!shown.length) {
-    let message = 'Import a collection with owned fragrances to see picks.';
-    if (owned().length) message = ceiling ? 'No more fragrances fit this projection limit.' : 'No more fragrances fit this plan.';
-    grid.innerHTML = shelfMessage(message);
+    grid.innerHTML = owned().length ? '' : shelfMessage('Import a collection with owned fragrances to see picks.');
   } else if (skippedButton) {
     const index = previous.findIndex(pick => pick.fragrance.id === skippedButton.dataset.skip);
     const card = skippedButton.closest('.pick');
@@ -209,10 +229,7 @@ function renderPicks({ shuffle = false, replace = false, skippedButton = null } 
     const next = grid.children[Math.min(index, shown.length - 1)]?.querySelector('[data-skip]');
     (next ?? view.querySelector('#picks-title')).focus({ preventScroll: true });
   }
-  const limit = view.querySelector('#picks-limit');
-  limit.hidden = !shown.length || shown.length === 3;
-  limit.textContent = shown.length === 1 ? 'One eligible fragrance available for this plan.' :
-    shown.length + ' eligible fragrances available for this plan.';
+  renderPickAlternatives(result);
   view.querySelector('#shelf-caption').innerHTML = (state.collection === null ? 'Bundled shelf' : 'Imported shelf') +
     ' · ' + owned().length + ' owned <span aria-hidden="true">·</span> <button class="text-button" data-import>Import collection</button>';
 }

@@ -82,11 +82,16 @@ function describePick(candidate, context, weather) {
   }
   if (matches.length) {
     if (matches.length === 1 && profile[matches[0]].family) {
-      request.push(capitalize(matches[0]) + '-led, as requested');
+      const term = matches[0];
+      const notes = profile[term].notes;
+      request.push(capitalize(term) + '-led, as requested' + (notes.length ? ' (' + describe(notes) + ')' : ''));
     } else if (matches.length === 1) {
       request.push(capitalize(describe(profile[matches[0]].notes)) + ' match' +
         (profile[matches[0]].notes.length === 1 ? 'es' : '') + ' your ' + matches[0] + ' request');
-    } else request.push(capitalize(describe(matches)) + ' profile, as requested');
+    } else {
+      const notes = unique(matches.flatMap(term => profile[term].notes));
+      request.push(capitalize(describe(matches)) + ' profile' + (notes.length ? ' with ' + describe(notes) : ', as requested'));
+    }
   }
   if (context.strong && projection === 'strong') request.push('Strong projection to stand out');
   if (context.projectionCeiling === 'soft' && projection === 'soft') {

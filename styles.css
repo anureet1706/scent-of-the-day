@@ -101,7 +101,14 @@ label > input, label > select, label > textarea { margin-top: 4px; }
 .scent-icon img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
 .pick h3 { width: 100%; margin-top: 3px; }
 .reason { color: var(--muted); font-size: .88rem; }
+.performance { display: flex; flex-wrap: wrap; gap: 4px 7px; color: #e7cba9; font-size: .75rem; }
+.performance span { border: 1px solid var(--edge); border-radius: 6px; padding: 2px 6px; }
+.near-misses { margin-block: 17px 6px; }
+.near-misses h3 { margin-bottom: 9px; font-size: 1.3rem; }
+.near-pick { border-style: dashed; }
+.near-note { color: var(--gold); font-size: .8rem; }
 .pick-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; width: 100%; margin-top: auto; }
+.near-pick .pick-actions { grid-template-columns: 1fr; }
 .pick .button { padding-inline: 6px; background: #392820; color: var(--gold); text-align: center; font-size: .82rem; font-weight: 650; }
 .button.is-worn { color: #d0ddb4; flex-direction: column; gap: 3px; }
 .pick .skip-button { background: transparent; color: var(--muted); font-weight: 500; }

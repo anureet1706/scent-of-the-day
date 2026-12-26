@@ -71,6 +71,8 @@ Family, Flight, Office and Casual use a moderate projection ceiling. Choosing an
 
 The search uses the recorded note lists and scent families. “Without” and “avoid” exclude profiles containing those markers. “Not too sweet” weights the candidates toward less sweetness. Longevity requirements use a sourced 8/10 score, a stated minimum of eight hours, or a sourced long-lasting description. A score out of ten is a rating. Stated season or weather takes priority over the forecast. Similarity compares shared notes and accords and removes the reference fragrance and its matching formats. The preceding 14 calendar dates, including today, demote recently worn profiles across all their formats.
 
+Pick cards show projection and longevity. When fewer than three shelf entries meet the limits, the app can show labeled near misses in a separate section. A near miss can exceed a soft cap by one projection tier or fall just below the longevity minimum. The app still applies note exclusions and similarity exclusions to those alternatives.
+
 `picks.js` exposes the advisory engine as `recommend({ collection, selectedOccasion, instruction, weather, date, wears, skips, occasionIsExplicit, dismissed })`. Set `occasionIsExplicit` when the selected pill comes from the user’s saved choice. `dismissed` contains the IDs of removed chips. The function returns the context, ranked matches and separate near misses with reasons. Another recommendation provider can implement the same contract.
 
 The hero artwork was generated with the built-in ImageGen tool. The brief was a wide editorial photo of an unbranded amber perfume bottle on wine velvet with warm side light and dark negative space.
