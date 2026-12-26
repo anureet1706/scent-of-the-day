@@ -64,7 +64,8 @@ function evaluate(fragrance, context, conditions) {
     if (softProjection) score += context.soft ? 37 : 16;
     if (strongProjection) score -= context.soft ? 65 : 22;
     if (projection === 'moderate' && Number.isFinite(trail)) {
-      score += Math.max(0, 7.3 - trail) * (context.soft ? 15 : 4);
+      const priority = (context.soft ? 15 : 4) + (context.occasion === 'Flight' ? 7 : 0);
+      score += Math.max(0, 7.3 - trail) * priority;
     }
   }
   if (context.formal) {

@@ -48,6 +48,10 @@ The review relies on official brand pages and Parfumo. Fragrantica blocked direc
 
 **Research progress** · All 133 inventory entries reviewed, with source links on 123. Verified fields include 118 note profiles and 105 photo links. The field report records every gap.
 
+## GitHub handoff
+
+For future changes intended for GitHub, start from a fresh checkout of the private repository. The initial workspace retains the original local commits. The GitHub connection recreated their file trees and commit messages on `main` with different commit IDs.
+
 The wear log, city and imported shelf are saved in localStorage for the browser profile and exact address you visit. They stay on that device until you transfer a **Settings → Export JSON** backup. **Import backup** replaces the current browser data. Wear dates follow the device calendar.
 
 ## Weather and recommendations
