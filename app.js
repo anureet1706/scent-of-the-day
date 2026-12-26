@@ -23,7 +23,6 @@ const shownInPlan = new Set();
 const skippedInPlan = new Set();
 let instruction = '';
 let draft = '';
-let occasionIsExplicit = false;
 let toastTimer;
 let page = 'today';
 const filters = { search: '', house: '', kind: '', season: '', occasion: '' };
@@ -165,7 +164,8 @@ function renderPicks({ shuffle = false, replace = false, skippedButton = null } 
   if (page !== 'today') return;
   const result = recommend({
     collection: owned(), selectedOccasion: state.settings.occasion, instruction, weather: forecast,
-    date: new Date(), wears: state.wears.filter(entry => entry.date === today()), skips: state.skips, occasionIsExplicit,
+    date: new Date(), wears: state.wears.filter(entry => entry.date === today()), skips: state.skips,
+    occasionIsExplicit: state.settings.occasionIsExplicit,
   });
   for (const chip of view.querySelectorAll('[data-occasion]')) {
     chip.setAttribute('aria-pressed', String(chip.dataset.occasion === result.context.occasion));
@@ -250,10 +250,10 @@ function renderCollection() {
     '<div class="section-head"><p class="muted">' + (state.collection === null ? 'Bundled shelf' : 'Imported shelf') +
     '</p><button class="button" data-import>Import collection</button></div>' +
     '<div class="panel filters"><label class="wide">Search<input type="search" data-filter="search" placeholder="Name, house or note" value="' +
-    e(filters.search) + '"></label><label>House<select data-filter="house">' + options(houses, filters.house, 'All houses') +
-    '</select></label><label>Kind<select data-filter="kind">' + options(KINDS.concat(otherKinds), filters.kind, 'All kinds') +
-    '</select></label><label>Season<select data-filter="season">' + options(SEASONS, filters.season, 'All seasons') +
-    '</select></label><label>Occasion<select data-filter="occasion">' + options(OCCASIONS, filters.occasion, 'All occasions') +
+    e(filters.search) + '"></label><label>House<select data-filter="house">' + options(houses, filters.house, 'All') +
+    '</select></label><label>Kind<select data-filter="kind">' + options(KINDS.concat(otherKinds), filters.kind, 'All') +
+    '</select></label><label>Season<select data-filter="season">' + options(SEASONS, filters.season, 'All') +
+    '</select></label><label>Occasion<select data-filter="occasion">' + options(OCCASIONS, filters.occasion, 'All') +
     '</select></label></div><p id="collection-count" class="muted" aria-live="polite"></p>' +
     '<div id="collection-results" class="collection-grid"></div>';
   renderCollectionResults();
@@ -378,7 +378,6 @@ async function importFile(form) {
     if (backup) {
       instruction = '';
       draft = '';
-      occasionIsExplicit = false;
     }
     render();
     if (backup) refreshWeather();
@@ -449,8 +448,9 @@ function wearEntry(entry) {
 }
 
 function wearDefaults() {
-  const { occasion } = interpretInstruction(instruction, state.settings.occasion, occasionIsExplicit);
-  return { date: today(), occasion, sprays: null, rating: null, note: '' };
+  const { occasion, occasionIsExplicit } = state.settings;
+  const context = interpretInstruction(instruction, occasion, occasionIsExplicit);
+  return { date: today(), occasion: context.occasion, sprays: null, rating: null, note: '' };
 }
 
 function logWear(id) {
@@ -667,9 +667,8 @@ document.addEventListener('click', async event => {
   if (button.hasAttribute('data-wear')) logWear(button.dataset.wear);
   if (button.hasAttribute('data-occasion')) {
     const occasion = button.dataset.occasion;
-    if (!await persist(current => ({ ...current, settings: { ...current.settings, occasion } }))) return;
+    if (!await persist(current => ({ ...current, settings: { ...current.settings, occasion, occasionIsExplicit: true } }))) return;
     instruction = draft = '';
-    occasionIsExplicit = true;
     const input = view.querySelector('input[name="instruction"]');
     if (input) input.value = '';
     resetPicks();
@@ -721,7 +720,6 @@ window.addEventListener('storage', event => {
   const city = latest.state.settings.city;
   const cityChanged = previousCity.label !== city.label || previousCity.latitude !== city.latitude ||
     previousCity.longitude !== city.longitude;
-  if (state.settings.occasion !== latest.state.settings.occasion) occasionIsExplicit = false;
   state = latest.state;
   state.wears = backfillWearFormats(state.wears, owned(), bundled);
   if (cityChanged) {

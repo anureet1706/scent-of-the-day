@@ -199,9 +199,12 @@ export function normalizeBackup(input) {
   const savedCity = normalizeCity(input.settings?.city);
   if (!savedCity) throw new Error('The backup has an invalid city.');
   const city = savedCity.label === 'Current location' ? DEFAULT_CITY : savedCity;
+  const occasion = OCCASIONS.includes(input.settings.occasion) ? input.settings.occasion : 'Casual';
+  const occasionIsExplicit = typeof input.settings.occasionIsExplicit === 'boolean'
+    ? input.settings.occasionIsExplicit : occasion !== 'Casual';
   return {
     version: 1,
-    settings: { city, occasion: OCCASIONS.includes(input.settings.occasion) ? input.settings.occasion : 'Casual' },
+    settings: { city, occasion, occasionIsExplicit },
     wears: normalizeWears(input.wears),
     skips: normalizeSkips(input.skips),
     collection: input.collection === null ? null : normalizeCollection(input.collection),
@@ -209,7 +212,10 @@ export function normalizeBackup(input) {
 }
 
 export function loadState() {
-  const defaults = { version: 1, settings: { city: DEFAULT_CITY, occasion: 'Casual' }, wears: [], skips: [], collection: null };
+  const defaults = {
+    version: 1, settings: { city: DEFAULT_CITY, occasion: 'Casual', occasionIsExplicit: false },
+    wears: [], skips: [], collection: null,
+  };
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     return { state: saved ? normalizeBackup(JSON.parse(saved)) : defaults };

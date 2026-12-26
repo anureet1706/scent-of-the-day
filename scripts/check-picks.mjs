@@ -6,7 +6,7 @@ import {
 } from '../data.js';
 import { summarizeWears } from '../insights.js';
 import { projectionTier, recommend, replacePick, selectPicks } from '../picks.js';
-import { reverseGeocodeCity } from '../weather.js';
+import { findCities, reverseGeocodeCity } from '../weather.js';
 
 const collection = normalizeCollection(JSON.parse(readFileSync(new URL('../data/collection.json', import.meta.url))));
 const date = new Date(2026, 11, 25);
@@ -86,6 +86,14 @@ assert.ok(!chosen.includes(replacement[1]));
 assert.deepEqual(replacePick(chosen, chosen, skipped.id), [chosen[0], chosen[2]]);
 
 const initial = { version: 1, settings: { city: DEFAULT_CITY, occasion: 'Office' }, wears: [], collection: null };
+const savedOffice = normalizeBackup(initial).settings;
+assert.equal(savedOffice.occasionIsExplicit, true);
+assert.ok(rank(savedOffice.occasion, 'formal dinner', [], savedOffice.occasionIsExplicit)
+  .every(({ fragrance }) => projectionTier(fragrance) !== 'strong'));
+assert.equal(normalizeBackup({ ...initial, settings: { city: DEFAULT_CITY, occasion: 'Casual' } })
+  .settings.occasionIsExplicit, false);
+assert.equal(normalizeBackup({ ...initial, settings: { city: DEFAULT_CITY, occasion: 'Casual', occasionIsExplicit: true } })
+  .settings.occasionIsExplicit, true);
 const oldDeviceCity = { label: 'Current location', latitude: 43.45, longitude: -80.49 };
 assert.deepEqual(normalizeBackup({ ...initial, settings: { city: oldDeviceCity } }).settings.city, DEFAULT_CITY);
 const first = office[0].fragrance;
@@ -197,8 +205,20 @@ try {
   assert.equal((await reverseGeocodeCity(deviceCoordinates)).label, 'St. Jacobs, Ontario');
   locationResponse = { city: '', locality: '', principalSubdivision: 'Ontario' };
   await assert.rejects(reverseGeocodeCity(deviceCoordinates), /No city or locality/);
+  globalThis.fetch = async input => {
+    const url = new URL(input);
+    assert.equal(url.origin + url.pathname, 'https://geocoding-api.open-meteo.com/v1/search');
+    assert.equal(url.searchParams.get('name'), 'Kitchener');
+    const region = { admin1: 'Ontario', country: 'Canada', country_code: 'CA' };
+    return new Response(JSON.stringify({ results: [
+      { ...region, ...deviceCoordinates, name: 'Kitchener', feature_code: 'PPL' },
+      { ...region, latitude: 45.9, longitude: -81.7, name: 'Kitchener Island', feature_code: 'ISL' },
+      { ...region, latitude: 45.8, longitude: -81.6, name: 'Kitchener Island', feature_code: 'ISL' },
+    ] }));
+  };
+  assert.deepEqual((await findCities('Kitchener, Ontario')).map(city => city.label), ['Kitchener, Ontario, Canada']);
 } finally {
   globalThis.fetch = originalFetch;
 }
-console.log('Verified device city resolution, locality fallback, and saved location migration.');
+console.log('Verified city search, device city resolution, locality fallback, and saved location migration.');
 console.log('\nProjection ceilings, occasion priority, targeted replacement, and skip backup checks passed.');

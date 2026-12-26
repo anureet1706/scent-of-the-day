@@ -18,7 +18,7 @@ export async function findCities(query) {
   const params = new URLSearchParams({ name, count: '20', language: 'en', format: 'json' });
   const { results = [] } = await fetchJSON('https://geocoding-api.open-meteo.com/v1/search?' + params);
   const qualifiers = parts.filter(Boolean).map(part => part.toLowerCase());
-  return results.filter(place => qualifiers.every(part =>
+  return results.filter(place => (!place.feature_code || place.feature_code.startsWith('PPL')) && qualifiers.every(part =>
     [place.admin1, place.country, place.country_code].some(value => value?.toLowerCase() === part)))
     .map(place => normalizeCity({
       label: [...new Set([place.name, place.admin1, place.country].filter(Boolean))].join(', '),
