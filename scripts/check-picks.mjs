@@ -6,6 +6,7 @@ import {
 } from '../data.js';
 import { summarizeWears } from '../insights.js';
 import { projectionTier, recommend, replacePick, selectPicks } from '../picks.js';
+import { reverseGeocodeCity } from '../weather.js';
 
 const collection = normalizeCollection(JSON.parse(readFileSync(new URL('../data/collection.json', import.meta.url))));
 const date = new Date(2026, 11, 25);
@@ -78,6 +79,8 @@ assert.ok(!chosen.includes(replacement[1]));
 assert.deepEqual(replacePick(chosen, chosen, skipped.id), [chosen[0], chosen[2]]);
 
 const initial = { version: 1, settings: { city: DEFAULT_CITY, occasion: 'Office' }, wears: [], collection: null };
+const oldDeviceCity = { label: 'Current location', latitude: 43.45, longitude: -80.49 };
+assert.deepEqual(normalizeBackup({ ...initial, settings: { city: oldDeviceCity } }).settings.city, DEFAULT_CITY);
 const first = office[0].fragrance;
 let skips = normalizeBackup(initial).skips;
 for (let count = 0; count < 3; count++) skips = recordSkip(skips, first);
@@ -105,4 +108,28 @@ const totals = summarizeWears(grisCharnel, migrated, '2026-12-25').mostWorn;
 assert.equal(totals[0].count, 2);
 assert.ok(totals[0].name.endsWith('1 ml decant / 100 ml bottle'));
 console.log('Verified distinct bottle and decant labels, legacy wear backfill, and preserved wear snapshots.');
+
+const originalFetch = globalThis.fetch;
+const deviceCoordinates = { latitude: 43.45164, longitude: -80.49251 };
+let locationResponse = { city: 'Kitchener', locality: 'City Commercial Core', principalSubdivision: 'Ontario' };
+try {
+  globalThis.fetch = async input => {
+    const url = new URL(input);
+    assert.equal(url.origin + url.pathname, 'https://api.bigdatacloud.net/data/reverse-geocode-client');
+    assert.equal(url.searchParams.get('latitude'), String(deviceCoordinates.latitude));
+    assert.equal(url.searchParams.get('longitude'), String(deviceCoordinates.longitude));
+    assert.equal(url.searchParams.get('localityLanguage'), 'en');
+    return new Response(JSON.stringify(locationResponse));
+  };
+  const city = await reverseGeocodeCity(deviceCoordinates);
+  assert.deepEqual(city, { label: 'Kitchener, Ontario', latitude: 43.452, longitude: -80.493 });
+  assert.equal(normalizeBackup({ ...initial, settings: { city } }).settings.city.label, 'Kitchener, Ontario');
+  locationResponse = { city: '', locality: 'St. Jacobs', principalSubdivision: 'Ontario' };
+  assert.equal((await reverseGeocodeCity(deviceCoordinates)).label, 'St. Jacobs, Ontario');
+  locationResponse = { city: '', locality: '', principalSubdivision: 'Ontario' };
+  await assert.rejects(reverseGeocodeCity(deviceCoordinates), /No city or locality/);
+} finally {
+  globalThis.fetch = originalFetch;
+}
+console.log('Verified device city resolution, locality fallback, and saved location migration.');
 console.log('\nProjection ceilings, occasion priority, targeted replacement, and skip backup checks passed.');

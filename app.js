@@ -1,10 +1,10 @@
 import {
   OCCASIONS, SEASONS, KINDS, DEFAULT_CITY, dateKey, displayName, fragranceKey, loadState, saveState,
-  normalizeCollection, normalizeBackup, normalizeCity, recordSkip, fragranceFormat, formatLabel,
+  normalizeCollection, normalizeBackup, recordSkip, fragranceFormat, formatLabel,
   fragranceLabel, backfillWearFormats,
 } from './data.js';
 import { interpretInstruction, recommend, replacePick, selectPicks } from './picks.js';
-import { findCities, getForecast } from './weather.js';
+import { findCities, getForecast, reverseGeocodeCity } from './weather.js';
 import { summarizeWears } from './insights.js';
 
 const view = document.querySelector('#view');
@@ -300,27 +300,26 @@ function setForecastCity(city) {
 function useCurrentLocation(button) {
   const request = ++locationRequest;
   const result = modalContent.querySelector('#city-results');
+  const isActive = () => request === locationRequest && modal.open && button.isConnected;
   if (!navigator.geolocation) {
     result.textContent = 'Location is unavailable here. Search for your city instead.';
     return;
   }
   button.disabled = true;
   result.textContent = 'Finding your location…';
-  navigator.geolocation.getCurrentPosition(({ coords }) => {
-    if (request !== locationRequest || !modal.open || !button.isConnected) return;
-    button.disabled = false;
-    const city = normalizeCity({
-      label: 'Current location',
-      latitude: Number(coords.latitude.toFixed(3)),
-      longitude: Number(coords.longitude.toFixed(3)),
-    });
-    if (!city) {
-      result.textContent = 'Location is unavailable. Search for your city instead.';
-      return;
+  navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+    if (!isActive()) return;
+    result.textContent = 'Looking up your city…';
+    try {
+      const city = await reverseGeocodeCity(coords);
+      if (isActive() && !setForecastCity(city)) result.textContent = 'Your location could not be saved.';
+    } catch {
+      if (isActive()) result.textContent = 'Could not find a city for your location. Try again or search by name.';
+    } finally {
+      if (isActive()) button.disabled = false;
     }
-    if (!setForecastCity(city)) result.textContent = 'Your location could not be saved.';
   }, error => {
-    if (request !== locationRequest || !modal.open || !button.isConnected) return;
+    if (!isActive()) return;
     button.disabled = false;
     result.textContent = error.code === 1 ? 'Location access was denied. You can search for a city instead.' :
       'Could not get your location. Try again or search for a city.';
@@ -460,8 +459,9 @@ function renderWearSearch(value) {
   const results = owned().filter(item => [title(item), item.name, fragranceLabel(item)]
     .some(text => text.toLowerCase().includes(query))).slice(0, 12);
   modalContent.querySelector('#wear-search-results').innerHTML = results.length ? results.map(item =>
-    '<button type="button" class="button search-result" data-wear="' + e(item.id) + '">' +
-    e(fragranceLabel(item)) + (wearFor(item.id) ? ' · Edit today’s wear' : ' · Wore today') + '</button>').join('') :
+    '<button type="button" class="button search-result wear-search-result" data-wear="' + e(item.id) + '">' +
+    '<span>' + e(fragranceLabel(item)) + '</span>' + (wearFor(item.id) ? '<span class="worn-badge">Worn today ✓</span>' : '') +
+    '</button>').join('') :
     '<p class="muted">No owned fragrances match.</p>';
 }
 

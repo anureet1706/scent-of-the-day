@@ -1,8 +1,8 @@
 import { normalizeCity } from './data.js';
 
-async function fetchJSON(url) {
+async function fetchJSON(url, unavailable = 'Open-Meteo is unavailable right now.') {
   const response = await fetch(url, { signal: AbortSignal.timeout(9000) });
-  if (!response.ok) throw new Error('Open-Meteo is unavailable right now.');
+  if (!response.ok) throw new Error(unavailable);
   return response.json();
 }
 
@@ -19,6 +19,20 @@ export async function findCities(query) {
       latitude: place.latitude,
       longitude: place.longitude,
     })).filter(Boolean).slice(0, 8);
+}
+
+export async function reverseGeocodeCity({ latitude, longitude }) {
+  const params = new URLSearchParams({ latitude, longitude, localityLanguage: 'en' });
+  const place = await fetchJSON('https://api.bigdatacloud.net/data/reverse-geocode-client?' + params,
+    'The city lookup service is unavailable right now.');
+  const name = place.city?.trim() || place.locality?.trim();
+  if (!name) throw new Error('No city or locality found.');
+  const label = [...new Set([name, place.principalSubdivision?.trim()].filter(Boolean))].join(', ');
+  const city = normalizeCity({
+    label, latitude: Number(latitude.toFixed(3)), longitude: Number(longitude.toFixed(3)),
+  });
+  if (!city) throw new Error('Invalid device location.');
+  return city;
 }
 
 function conditionLabel(code) {

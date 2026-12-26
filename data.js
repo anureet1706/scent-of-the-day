@@ -184,8 +184,9 @@ export function recordSkip(skips, fragrance) {
 
 export function normalizeBackup(input) {
   if (input?.version !== 1) throw new Error('Choose a version 1 Scent of the Day backup.');
-  const city = normalizeCity(input.settings?.city);
-  if (!city) throw new Error('The backup has an invalid city.');
+  const savedCity = normalizeCity(input.settings?.city);
+  if (!savedCity) throw new Error('The backup has an invalid city.');
+  const city = savedCity.label === 'Current location' ? DEFAULT_CITY : savedCity;
   return {
     version: 1,
     settings: { city, occasion: OCCASIONS.includes(input.settings.occasion) ? input.settings.occasion : 'Casual' },

@@ -60,7 +60,7 @@ The wear log, skips, forecast location and imported shelf are saved in localStor
 
 ## Weather and recommendations
 
-[Open-Meteo](https://open-meteo.com/) supplies the local daily low, high, weather code and maximum wind speed. Sherwood Park, Alberta, is the default. The app remembers your latest forecast location. Device location uses browser permission on HTTPS or localhost. City search works without device location permission.
+[Open-Meteo](https://open-meteo.com/) supplies the local daily low, high, weather code and maximum wind speed. Sherwood Park, Alberta, is the default. The app remembers your latest forecast location. When you use device location on HTTPS or localhost, [BigDataCloud](https://www.bigdatacloud.com/docs/free-api/free-reverse-geocode-to-city-api) resolves the coordinates to a named city or locality. City search works without device location permission.
 
 Family, Flight, Office and Casual use a moderate projection ceiling. Requests like “nothing too strong” and “close quarters” lower the ceiling to soft. With a ceiling in effect, picks require a verified rating within the limit. The app shows fewer than three when the shelf has too few matches. An occasion-tagged fragrance ranks above a weather-only match.
 
