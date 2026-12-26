@@ -40,7 +40,7 @@ main { padding-block: 23px 52px; }
   position: relative; display: flex; flex-direction: column; justify-content: center;
   min-height: 233px; padding: 21px 23px; border-radius: 18px; border: 1px solid #58372c;
   background: linear-gradient(90deg, #1b0e0bea, #1c0e0a8c 53%, transparent 100%),
-    url('/assets/amber.jpg') 63% 52% / cover no-repeat, #341d17;
+    url('./assets/amber.jpg') 63% 52% / cover no-repeat, #341d17;
 }
 .hero h1 { max-width: 9ch; margin-block: 10px 5px; }
 .weather {

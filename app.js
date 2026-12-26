@@ -499,7 +499,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 try {
-  const response = await fetch('/data/collection.json');
+  const response = await fetch(new URL('./data/collection.json', import.meta.url));
   if (!response.ok) throw new Error();
   bundled = normalizeCollection(await response.json());
 } catch {

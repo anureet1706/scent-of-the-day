@@ -1,6 +1,10 @@
 # Scent of the Day
 
-A private fragrance picker, shelf and wear journal. It uses plain browser JavaScript and a small Node.js static server.
+A fragrance picker, shelf and wear journal. It uses plain browser JavaScript and can run on GitHub Pages or on the local Node.js server.
+
+## Open on your phone
+
+Open [Scent of the Day](https://anureet1706.github.io/scent-of-the-day/) in your browser. GitHub Pages publishes the static files from the root of `main`. Your wear log and settings are stored locally on each device. Transfer them from another address or browser with **Settings → Export JSON** and **Import backup**.
 
 ## Run locally
 
@@ -50,7 +54,7 @@ The review relies on official brand pages and Parfumo. Fragrantica blocked direc
 
 ## GitHub handoff
 
-For future changes intended for GitHub, start from a fresh checkout of the private repository. The initial workspace retains the original local commits. The GitHub connection recreated their file trees and commit messages on `main` with different commit IDs.
+For future changes intended for GitHub, start from a fresh checkout of the repository. The initial workspace retains the original local commits. The GitHub connection recreated their file trees and commit messages on `main` with different commit IDs.
 
 The wear log, city and imported shelf are saved in localStorage for the browser profile and exact address you visit. They stay on that device until you transfer a **Settings → Export JSON** backup. **Import backup** replaces the current browser data. Wear dates follow the device calendar.
 
