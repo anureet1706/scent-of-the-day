@@ -38,11 +38,13 @@ const formatDate = (day, options = { month: 'short', day: 'numeric', year: 'nume
 const wornToday = id => hasWearOnDate(state.wears, id, today());
 const title = fragrance => fragrance.house + ' ' + displayName(fragrance);
 
-function toast(message) {
+function toast(message, wearId) {
   const output = document.querySelector('#toast');
   clearTimeout(toastTimer);
-  output.textContent = message;
-  toastTimer = setTimeout(() => { output.textContent = ''; }, 4500);
+  output.innerHTML = '<p>' + e(message) + '</p>' + (wearId ? '<div class="actions toast-actions">' +
+    '<button type="button" class="button" data-undo-wear="' + e(wearId) + '">Undo</button>' +
+    '<button type="button" class="button" data-add-details="' + e(wearId) + '">Add details</button></div>' : '');
+  toastTimer = setTimeout(() => { output.textContent = ''; }, wearId ? 15000 : 4500);
 }
 
 async function persist(update) {
@@ -138,7 +140,7 @@ function renderToday() {
     '</div></fieldset><form id="instruction-form" class="inline-form"><label>Describe your plans' +
     '<input name="instruction" type="search" maxlength="400" placeholder="e.g. Citrus, long-lasting" value="' + e(draft) +
     '"></label><button class="button primary">Find picks</button></form></section>' +
-    '<section aria-labelledby="picks-title"><div class="section-head"><div><h2 id="picks-title" tabindex="-1">Today’s picks</h2>' +
+    '<section class="today-results" aria-labelledby="picks-title"><div class="section-head"><div><h2 id="picks-title" tabindex="-1">Today’s picks</h2>' +
     '<p id="pick-context" aria-live="polite"></p></div><button class="button" data-shuffle>⇄ Shuffle</button></div>' +
     '<div id="intent-chips" class="intent-chips" aria-label="Search criteria" hidden></div>' +
     '<div id="picks" class="pick-grid" aria-live="polite"></div><p id="picks-limit" class="shelf-caption" role="status" hidden></p>' +
@@ -479,10 +481,10 @@ function wearDefaults() {
 
 function logWear(id) {
   const fragrance = owned().find(item => item.id === id);
-  if (fragrance) addWear(fragrance, wearDefaults());
+  if (fragrance) addWear(fragrance, wearDefaults(), true);
 }
 
-async function addWear(fragrance, fields) {
+async function addWear(fragrance, fields, quick = false) {
   const entry = {
     id: Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join(''),
     fragranceId: fragrance.id, name: fragrance.name, house: fragrance.house, format: fragranceFormat(fragrance),
@@ -491,7 +493,7 @@ async function addWear(fragrance, fields) {
   if (!await persist(current => ({ ...current, wears: [entry, ...current.wears] }))) return;
   if (modal.open) modal.close();
   refreshWearView(fragrance.id);
-  toast('Logged ' + fragranceLabel(fragrance) + '.');
+  toast('Logged ' + fragranceLabel(fragrance) + '.', quick ? entry.id : undefined);
 }
 
 function refreshWearView(fragranceId) {
@@ -514,8 +516,14 @@ function searchWear() {
 
 function renderWearSearch(value) {
   const query = value.trim().toLowerCase();
+  const order = new Map();
+  for (const [, entries] of groupWearsByDate(state.wears)) {
+    for (const { fragranceId } of entries) if (!order.has(fragranceId)) order.set(fragranceId, order.size);
+  }
+  const rank = item => order.get(item.id) ?? order.size;
   const results = owned().filter(item => [title(item), item.name, fragranceLabel(item)]
-    .some(text => text.toLowerCase().includes(query))).slice(0, 12);
+    .some(text => text.toLowerCase().includes(query)))
+    .sort((first, second) => rank(first) - rank(second)).slice(0, 12);
   modalContent.querySelector('#wear-search-results').innerHTML = results.length ? results.map(item =>
     '<button type="button" class="button search-result wear-search-result" data-new-wear="' + e(item.id) + '">' +
     '<span>' + e(fragranceLabel(item)) + '</span>' + (wornToday(item.id) ? '<span class="worn-badge">Worn today ✓</span>' : '') +
@@ -601,18 +609,30 @@ function confirmDelete(id) {
     '<button class="button primary" data-confirm-delete="' + e(id) + '">Delete wear</button></div></div>');
 }
 
-async function removeWear(id) {
+async function removeWear(id, undo = false) {
   const entry = state.wears.find(item => item.id === id);
   if (!entry || !await persist(current => ({ ...current, wears: current.wears.filter(item => item.id !== id) }))) return;
-  modal.close();
+  if (!undo && modal.open) modal.close();
   refreshWearView(entry.fragranceId);
-  toast('Wear deleted.');
+  toast(undo ? 'Wear undone.' : 'Wear deleted.');
 }
 
 function statsList(items, empty) {
   return items.length ? '<ul class="stat-list">' + items.map(([name, detail]) =>
     '<li><strong>' + e(name) + '</strong><span>' + e(detail) + '</span></li>').join('') + '</ul>' :
     '<p class="muted">' + e(empty) + '</p>';
+}
+
+function neglectedShelf(items) {
+  return items.length ? '<ul class="stat-list neglected-list">' + items.map(({ days, formats }) => {
+    const fragrance = formats[0];
+    return '<li><div class="neglected-heading"><strong>' + e(displayName(fragrance) + ' · ' + fragrance.house) +
+      '</strong><span>' + days + ' days</span></div>' + formats.map(format =>
+      '<div class="neglected-format"><button type="button" class="button" data-details="' + e(format.id) +
+      '" aria-label="' + e('Details for ' + fragranceLabel(format)) + '">' + e(formatLabel(format)) +
+      '</button><button type="button" class="button" data-new-wear="' + e(format.id) + '" aria-label="' +
+      e('Log a wear of ' + fragranceLabel(format)) + '">Log wear</button></div>').join('') + '</li>';
+  }).join('') + '</ul>' : '<p class="muted">No fragrances are overdue.</p>';
 }
 
 function renderInsights() {
@@ -643,7 +663,7 @@ function renderInsights() {
     '<section class="panel"><h2>Wears by occasion</h2>' +
     statsList(stats.byOccasion.map(([occasion, count]) => [occasion, String(count)]), '') + '</section>' +
     '<section class="panel"><h2>Neglected shelf</h2><p class="muted">Last worn 60 or more days ago.</p>' +
-    statsList(stats.neglected.map(item => [item.name, item.days + ' days']), 'No fragrances are overdue.') +
+    neglectedShelf(stats.neglected) +
     (stats.never.length ? '<details><summary>' + stats.never.length + ' never logged</summary>' +
       statsList(stats.never.map(name => [name, '']), '') + '</details>' : '') + '</section>' +
     '<section class="panel"><h2>Skipped picks</h2>' +
@@ -692,6 +712,12 @@ document.addEventListener('click', async event => {
   if (button.hasAttribute('data-search-wear')) searchWear();
   if (button.hasAttribute('data-new-wear')) startWear(button.dataset.newWear);
   if (button.hasAttribute('data-edit')) editWear(button.dataset.edit);
+  if (button.hasAttribute('data-add-details')) {
+    clearTimeout(toastTimer);
+    document.querySelector('#toast').textContent = '';
+    editWear(button.dataset.addDetails);
+  }
+  if (button.hasAttribute('data-undo-wear')) removeWear(button.dataset.undoWear, true);
   if (button.hasAttribute('data-delete')) confirmDelete(button.dataset.delete);
   if (button.hasAttribute('data-confirm-delete')) removeWear(button.dataset.confirmDelete);
   if (button.hasAttribute('data-wear')) logWear(button.dataset.wear);

@@ -24,9 +24,10 @@ export function summarizeWears(collection, wears, today) {
     const key = fragranceKey(item);
     const wear = byItem.get(item.id);
     const summary = byFragrance.get(key) ?? {
-      fragrance: item, count: 0, last: '', shelfFormats: new Set(), formats: new Set(),
+      fragrance: item, count: 0, last: '', shelfFormats: new Set(), formats: new Set(), inventory: [],
     };
     summary.shelfFormats.add(formatLabel(item));
+    summary.inventory.push(item);
     summary.count += wear?.count ?? 0;
     if (wear) {
       for (const format of wear.formats) summary.formats.add(format);
@@ -42,7 +43,7 @@ export function summarizeWears(collection, wears, today) {
   const neglected = [...byFragrance.values()].flatMap(entry => {
     if (!entry.last) return [];
     const days = Math.floor((todayTime - stamp(entry.last)) / DAY);
-    return days >= 60 ? [{ name: fragranceLabel(entry.fragrance, entry.shelfFormats), days }] : [];
+    return days >= 60 ? [{ name: fragranceLabel(entry.fragrance, entry.shelfFormats), days, formats: entry.inventory }] : [];
   }).sort((a, b) => b.days - a.days || a.name.localeCompare(b.name));
   const never = [...byFragrance.values()].filter(entry => !entry.last)
     .map(entry => fragranceLabel(entry.fragrance, entry.shelfFormats))
