@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   DEFAULT_CITY, OCCASIONS, backfillWearFormats, displayName, formatLabel, fragranceFormat, fragranceKey, fragranceLabel,
-  groupWearsByDate, hasWearOnDate, normalizeBackup, normalizeCollection, recordSkip,
+  STORAGE_KEY, groupWearsByDate, hasWearOnDate, loadState, normalizeBackup, normalizeCollection, recordSkip, updateSavedState,
 } from '../data.js';
 import { summarizeWears } from '../insights.js';
 import { projectionTier, recommend, replacePick, selectPicks } from '../picks.js';
@@ -55,15 +55,22 @@ const fixture = normalizeCollection([
   { ...warm, id: 'second', name: 'Another office fit', occasions: ['Office'], projection: 'Moderate', notes: ['Amber'] },
   { ...warm, id: 'soft', name: 'Quiet', occasions: OCCASIONS, projection: 'Soft', notes: ['Musk'] },
 ]);
-const rank = (selectedOccasion, instruction = '', skips = []) => recommend({
-  collection: fixture, selectedOccasion, instruction, weather: cold, date, wears: [], skips,
+const rank = (selectedOccasion, instruction = '', skips = [], occasionIsExplicit = false) => recommend({
+  collection: fixture, selectedOccasion, instruction, weather: cold, date, wears: [], skips, occasionIsExplicit,
 }).ranked;
 for (const occasion of ['Office', 'Family', 'Flight', 'Casual']) {
-  assert.ok(rank(occasion).every(({ fragrance }) => ['soft', 'moderate'].includes(projectionTier(fragrance))));
+  for (const instruction of ['', 'Dinner at 7', 'outdoor wedding']) {
+    const picks = rank(occasion, instruction, [], true);
+    assert.ok(picks.length > 0);
+    assert.ok(picks.every(({ fragrance }) => ['soft', 'moderate'].includes(projectionTier(fragrance))));
+    if (instruction === 'Dinner at 7') assert.ok(picks[0].fragrance.occasions.includes(occasion));
+  }
 }
+assert.ok(rank('Casual', 'dinner at 7').some(({ fragrance }) => fragrance.id === 'heavy'));
 for (const occasion of ['Date', 'Evening out']) {
   assert.ok(rank(occasion).some(({ fragrance }) => fragrance.id === 'heavy'));
-  for (const instruction of ['nothing too strong', 'close quarters', 'small space', 'something subtle']) {
+  for (const instruction of ['nothing too strong', 'close quarters', 'small space', 'something subtle',
+    'Dinner in a small apartment', 'No loud fragrance please']) {
     assert.deepEqual(rank(occasion, instruction).map(({ fragrance }) => fragrance.id), ['soft']);
   }
 }
@@ -137,6 +144,39 @@ assert.equal(wearStats.byOccasion.reduce((sum, [, count]) => sum + count, 0), 4)
 assert.equal(wearStats.streak, 2);
 assert.equal(wearStats.calendar.filter(day => day.logged).length, 2);
 console.log('Verified backdated and same-day wear entries, sprays, date grouping, badges, counts, and streaks.');
+
+const browserGlobals = ['localStorage', 'navigator'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+const savedData = new Map();
+let writeQueue = Promise.resolve();
+let writeLocks = 0;
+try {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => savedData.get(key) ?? null, setItem: (key, value) => savedData.set(key, value),
+  } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks: {
+    request(key, update) {
+      assert.equal(key, STORAGE_KEY);
+      writeLocks++;
+      const pending = writeQueue.then(update);
+      writeQueue = pending;
+      return pending;
+    },
+  } } });
+  await Promise.all([
+    updateSavedState(current => ({ ...current, wears: [firstWear, ...current.wears] })),
+    updateSavedState(current => ({ ...current, wears: [decantWear, ...current.wears] })),
+    updateSavedState(current => ({ ...current, skips: recordSkip(current.skips, first) })),
+  ]);
+  assert.deepEqual(loadState().state.wears.map(entry => entry.id), ['decant', 'first']);
+  assert.equal(loadState().state.skips[0].count, 1);
+  assert.equal(writeLocks, 3);
+} finally {
+  for (const [name, descriptor] of browserGlobals) {
+    if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+    else delete globalThis[name];
+  }
+}
+console.log('Verified simultaneous wear and skip updates read the latest saved data.');
 
 const originalFetch = globalThis.fetch;
 const deviceCoordinates = { latitude: 43.45164, longitude: -80.49251 };

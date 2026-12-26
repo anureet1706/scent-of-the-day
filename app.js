@@ -1,5 +1,5 @@
 import {
-  OCCASIONS, SEASONS, KINDS, DEFAULT_CITY, dateKey, displayName, fragranceKey, loadState, saveState,
+  OCCASIONS, SEASONS, KINDS, DEFAULT_CITY, STORAGE_KEY, dateKey, displayName, fragranceKey, loadState, updateSavedState,
   normalizeCollection, normalizeBackup, recordSkip, fragranceFormat, formatLabel,
   fragranceLabel, backfillWearFormats, dateIsValid, hasWearOnDate, groupWearsByDate,
 } from './data.js';
@@ -23,6 +23,7 @@ const shownInPlan = new Set();
 const skippedInPlan = new Set();
 let instruction = '';
 let draft = '';
+let occasionIsExplicit = false;
 let toastTimer;
 let page = 'today';
 const filters = { search: '', house: '', kind: '', season: '', occasion: '' };
@@ -43,9 +44,14 @@ function toast(message) {
   toastTimer = setTimeout(() => { output.textContent = ''; }, 4500);
 }
 
-function persist(next) {
+async function persist(update) {
   try {
-    saveState(next);
+    const next = await updateSavedState(current => {
+      const updated = update(current);
+      if (updated) updated.wears = backfillWearFormats(updated.wears, updated.collection ?? bundled, bundled);
+      return updated;
+    });
+    if (!next) return false;
     state = next;
     return true;
   } catch {
@@ -159,8 +165,11 @@ function renderPicks({ shuffle = false, replace = false, skippedButton = null } 
   if (page !== 'today') return;
   const result = recommend({
     collection: owned(), selectedOccasion: state.settings.occasion, instruction, weather: forecast,
-    date: new Date(), wears: state.wears.filter(entry => entry.date === today()), skips: state.skips,
+    date: new Date(), wears: state.wears.filter(entry => entry.date === today()), skips: state.skips, occasionIsExplicit,
   });
+  for (const chip of view.querySelectorAll('[data-occasion]')) {
+    chip.setAttribute('aria-pressed', String(chip.dataset.occasion === result.context.occasion));
+  }
   const ranked = result.ranked.filter(pick => !skippedInPlan.has(fragranceKey(pick.fragrance)));
   const previous = shown;
   if (skippedButton) {
@@ -202,9 +211,13 @@ function renderPicks({ shuffle = false, replace = false, skippedButton = null } 
     ' · ' + owned().length + ' owned <span aria-hidden="true">·</span> <button class="text-button" data-import>Import collection</button>';
 }
 
-function skipPick(button) {
+async function skipPick(button) {
   const pick = shown.find(item => item.fragrance.id === button.dataset.skip);
-  if (!pick || !persist({ ...state, skips: recordSkip(state.skips, pick.fragrance) })) return;
+  if (!pick) return;
+  button.disabled = true;
+  const saved = await persist(current => ({ ...current, skips: recordSkip(current.skips, pick.fragrance) }));
+  button.disabled = false;
+  if (!saved || !button.isConnected) return;
   skippedInPlan.add(fragranceKey(pick.fragrance));
   renderPicks({ skippedButton: button });
 }
@@ -293,8 +306,8 @@ function locationPicker() {
     '<p class="muted">Weather by <a class="text-button" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></p></div>');
 }
 
-function setForecastCity(city) {
-  if (!persist({ ...state, settings: { ...state.settings, city } })) return false;
+async function setForecastCity(city) {
+  if (!await persist(current => ({ ...current, settings: { ...current.settings, city } }))) return false;
   locationRequest += 1;
   modal.close();
   shown = [];
@@ -322,7 +335,7 @@ function useCurrentLocation(button) {
     result.textContent = 'Looking up your city…';
     try {
       const city = await reverseGeocodeCity(coords);
-      if (isActive() && !setForecastCity(city)) result.textContent = 'Your location could not be saved.';
+      if (isActive() && !await setForecastCity(city)) result.textContent = 'Your location could not be saved.';
     } catch {
       if (isActive()) result.textContent = 'Could not find a city for your location. Try again or search by name.';
     } finally {
@@ -357,19 +370,19 @@ async function importFile(form) {
     const raw = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
     if (!modal.open || !form.isConnected) return;
     const backup = form.dataset.backup === 'true';
-    const updated = backup ? normalizeBackup(raw) : { ...state, collection: normalizeCollection(raw) };
-    updated.wears = backfillWearFormats(updated.wears, updated.collection ?? bundled, bundled);
-    if (!persist(updated)) return;
+    const imported = backup ? normalizeBackup(raw) : normalizeCollection(raw);
+    if (!await persist(current => backup ? imported : { ...current, collection: imported })) return;
     Object.keys(filters).forEach(key => { filters[key] = ''; });
     resetPicks();
     modal.close();
     if (backup) {
       instruction = '';
       draft = '';
+      occasionIsExplicit = false;
     }
     render();
     if (backup) refreshWeather();
-    toast(backup ? 'Backup restored.' : updated.collection.length + ' owned fragrances imported.');
+    toast(backup ? 'Backup restored.' : imported.length + ' owned fragrances imported.');
   } catch (error) {
     output.textContent = error instanceof SyntaxError ? 'This file is not valid JSON.' : error.message;
   } finally {
@@ -378,7 +391,9 @@ async function importFile(form) {
 }
 
 function exportBackup() {
-  const backup = { ...state, collection: owned() };
+  const latest = loadState();
+  const current = latest.warning ? state : latest.state;
+  const backup = { ...current, collection: current.collection ?? (bundledStatus === 'ready' ? bundled : null) };
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -434,7 +449,7 @@ function wearEntry(entry) {
 }
 
 function wearDefaults() {
-  const { occasion } = interpretInstruction(instruction, state.settings.occasion);
+  const { occasion } = interpretInstruction(instruction, state.settings.occasion, occasionIsExplicit);
   return { date: today(), occasion, sprays: null, rating: null, note: '' };
 }
 
@@ -443,13 +458,13 @@ function logWear(id) {
   if (fragrance) addWear(fragrance, wearDefaults());
 }
 
-function addWear(fragrance, fields) {
+async function addWear(fragrance, fields) {
   const entry = {
     id: Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join(''),
     fragranceId: fragrance.id, name: fragrance.name, house: fragrance.house, format: fragranceFormat(fragrance),
     ...fields,
   };
-  if (!persist({ ...state, wears: [entry, ...state.wears] })) return;
+  if (!await persist(current => ({ ...current, wears: [entry, ...current.wears] }))) return;
   if (modal.open) modal.close();
   refreshWearView(fragrance.id);
   toast('Logged ' + fragranceLabel(fragrance) + '.');
@@ -457,11 +472,11 @@ function addWear(fragrance, fields) {
 
 function refreshWearView(fragranceId) {
   const target = Array.from(view.querySelectorAll('[data-wear]')).find(button => button.dataset.wear === fragranceId);
-  if (!target) {
+  const fragrance = owned().find(item => item.id === fragranceId);
+  if (!target || !fragrance) {
     render();
     return;
   }
-  const fragrance = owned().find(item => item.id === fragranceId);
   target.outerHTML = wearButton(fragrance);
   Array.from(view.querySelectorAll('[data-wear]')).find(button => button.dataset.wear === fragranceId)?.focus();
 }
@@ -507,13 +522,13 @@ function openWearForm(fragrance, entry) {
     options(['1', '2', '3', '4', '5'], fields.rating ? String(fields.rating) : '', 'No rating') +
     '</select></label><label>Notes<textarea name="note" maxlength="400" rows="3">' + e(fields.note) +
     '</textarea></label><p class="form-status" role="status"></p><div class="actions">' +
-    '<button class="button primary">Save wear</button>' + (entry ?
+    '<button class="button primary" type="submit">Save wear</button>' + (entry ?
       '<button type="button" class="button" data-delete="' + e(entry.id) + '">Delete</button>' :
       '<button type="button" class="button" data-search-wear>Back to search</button>') + '</div></form>');
   modalContent.querySelector('input[name="date"]').focus();
 }
 
-function saveWear(form) {
+async function saveWear(form) {
   const { date, occasion, sprays, rating, note } = form.elements;
   const status = form.querySelector('.form-status');
   if (!dateIsValid(date.value) || date.value > today()) {
@@ -526,18 +541,32 @@ function saveWear(form) {
     return;
   }
   const fields = { date: date.value, occasion: occasion.value, sprays: count, rating: Number(rating.value) || null, note: note.value.trim() };
-  if (form.dataset.fragrance) {
-    const fragrance = owned().find(item => item.id === form.dataset.fragrance);
-    if (fragrance) addWear(fragrance, fields);
-    return;
+  const submit = form.querySelector('[type="submit"]');
+  submit.disabled = true;
+  try {
+    if (form.dataset.fragrance) {
+      const fragrance = owned().find(item => item.id === form.dataset.fragrance);
+      if (fragrance) await addWear(fragrance, fields);
+      else status.textContent = 'This fragrance is no longer on your shelf.';
+      return;
+    }
+    const id = form.dataset.id;
+    let entry;
+    const saved = await persist(current => {
+      entry = current.wears.find(item => item.id === id);
+      if (!entry) return null;
+      return { ...current, wears: current.wears.map(item => item.id === id ? { ...item, ...fields } : item) };
+    });
+    if (!saved) {
+      if (!entry) status.textContent = 'This wear is no longer in your log.';
+      return;
+    }
+    modal.close();
+    refreshWearView(entry.fragranceId);
+    toast('Wear updated.');
+  } finally {
+    submit.disabled = false;
   }
-  const entry = state.wears.find(item => item.id === form.dataset.id);
-  if (!entry) return;
-  const updated = { ...entry, ...fields };
-  if (!persist({ ...state, wears: state.wears.map(item => item === entry ? updated : item) })) return;
-  modal.close();
-  refreshWearView(entry.fragranceId);
-  toast('Wear updated.');
 }
 
 function confirmDelete(id) {
@@ -548,9 +577,9 @@ function confirmDelete(id) {
     '<button class="button primary" data-confirm-delete="' + e(id) + '">Delete wear</button></div></div>');
 }
 
-function removeWear(id) {
+async function removeWear(id) {
   const entry = state.wears.find(item => item.id === id);
-  if (!entry || !persist({ ...state, wears: state.wears.filter(item => item !== entry) })) return;
+  if (!entry || !await persist(current => ({ ...current, wears: current.wears.filter(item => item.id !== id) }))) return;
   modal.close();
   refreshWearView(entry.fragranceId);
   toast('Wear deleted.');
@@ -615,7 +644,7 @@ function render() {
   if (page === 'insights') renderInsights();
 }
 
-document.addEventListener('click', event => {
+document.addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
   if (button.id === 'settings-button') settings();
@@ -637,10 +666,12 @@ document.addEventListener('click', event => {
   if (button.hasAttribute('data-confirm-delete')) removeWear(button.dataset.confirmDelete);
   if (button.hasAttribute('data-wear')) logWear(button.dataset.wear);
   if (button.hasAttribute('data-occasion')) {
-    if (!persist({ ...state, settings: { ...state.settings, occasion: button.dataset.occasion } })) return;
+    const occasion = button.dataset.occasion;
+    if (!await persist(current => ({ ...current, settings: { ...current.settings, occasion } }))) return;
     instruction = draft = '';
-    view.querySelector('input[name="instruction"]').value = '';
-    for (const chip of view.querySelectorAll('[data-occasion]')) chip.setAttribute('aria-pressed', String(chip === button));
+    occasionIsExplicit = true;
+    const input = view.querySelector('input[name="instruction"]');
+    if (input) input.value = '';
     resetPicks();
     renderPicks();
   }
@@ -681,6 +712,25 @@ window.addEventListener('hashchange', () => {
   render();
   window.scrollTo(0, 0);
   view.focus({ preventScroll: true });
+});
+window.addEventListener('storage', event => {
+  if (event.storageArea !== localStorage || event.key !== STORAGE_KEY) return;
+  const latest = loadState();
+  if (latest.warning) return;
+  const previousCity = state.settings.city;
+  const city = latest.state.settings.city;
+  const cityChanged = previousCity.label !== city.label || previousCity.latitude !== city.latitude ||
+    previousCity.longitude !== city.longitude;
+  if (state.settings.occasion !== latest.state.settings.occasion) occasionIsExplicit = false;
+  state = latest.state;
+  state.wears = backfillWearFormats(state.wears, owned(), bundled);
+  if (cityChanged) {
+    forecast = null;
+    forecastStatus = 'Loading forecast…';
+  }
+  resetPicks();
+  renderShelfState();
+  if (cityChanged) refreshWeather();
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && forecastDay !== today()) {

@@ -15,22 +15,25 @@ export function projectionTier(fragrance) {
   return Object.keys(projectionRanks)[Math.max(reported, measured)];
 }
 
-export function interpretInstruction(instruction, selectedOccasion) {
+export function interpretInstruction(instruction, selectedOccasion, occasionIsExplicit = false) {
   const text = instruction.toLowerCase().replace(/[’‘]/g, "'");
   const signals = [
     ['Flight', /\b(flight|airplane|on a plane|flying|air travel|airport)\b/],
     ['Family', /\b(family|cousin|parents|in-laws|grandparents|relatives)\b/],
     ['Office', /\b(office|work meeting|coworkers|interview|at work|conference)\b/],
     ['Date', /\b(date night|a date|romantic|anniversary)\b/],
-    ['Evening out', /\b(formal|black tie|wedding|gala|evening out|night out|party|dinner)\b/],
+    ['Evening out', /\b(formal|black tie|wedding|gala|evening out|night out|party)\b/],
     ['Casual', /\b(casual|errands|hike|hiking)\b/],
   ];
-  const occasion = signals.find(([, pattern]) => pattern.test(text))?.[0] ?? selectedOccasion;
-  const close = /\b((?:close|tight)[- ]quarters|close[- ]?contact|confined|cramped|crowded|packed|(?:small|tight)[- ](?:room|space|area))\b/.test(text);
+  const inferred = signals.find(([, pattern]) => pattern.test(text))?.[0];
+  const dinner = !occasionIsExplicit && /\bdinner\b/.test(text);
+  const occasion = inferred ?? (dinner ? 'Evening out' : selectedOccasion);
+  const close = /\b((?:close|tight)[- ]quarters|close[- ]?contact|confined|cramped|crowded|packed|(?:small|tight)[- ](?:room|space|area|apartment|cabin|elevator))\b/.test(text);
   const soft = close ||
-    /\b(soft|subtle|light (?:scent|projection)|low[- ]projection|quiet|skin scent|office[- ]safe|understated|overpowering|too strong|no strong|nothing strong|not strong|not too loud|not (?:anything )?heavy|scent[- ]sensitive|don.t want.{0,20}\b(strong|loud|heavy))\b/.test(text);
+    /\b(soft|subtle|light (?:scent|projection)|low[- ]projection|quiet|skin scent|office[- ]safe|understated|overpowering|too strong|scent[- ]sensitive|(?:no|nothing|not(?: anything)?)(?: too)? (?:strong|loud|heavy)|don.t want.{0,20}\b(strong|loud|heavy))\b/.test(text);
+  const limited = moderateCeiling.has(occasion) || (occasionIsExplicit && moderateCeiling.has(selectedOccasion));
   return {
-    occasion, close, soft, projectionCeiling: soft ? 'soft' : moderateCeiling.has(occasion) ? 'moderate' : null,
+    occasion, close, soft, projectionCeiling: soft ? 'soft' : limited ? 'moderate' : null,
     formal: /\b(formal|black tie|wedding|gala|elegant|dressy)\b/.test(text),
     outdoors: /\b(outdoor[s]?|outside|hike|hiking|walk outdoors|windy)\b/.test(text),
     cold: /\b(cold|freezing|frigid|snowy)\b/.test(text),
@@ -128,8 +131,8 @@ function evaluate(fragrance, projection, context, conditions) {
 
 // The UI consumes this ranked list and interpreted context. Another provider can
 // return the same result shape without changing the UI or the wear log.
-export function recommend({ collection, selectedOccasion, instruction, weather, date, wears, skips = [] }) {
-  const context = interpretInstruction(instruction, selectedOccasion);
+export function recommend({ collection, selectedOccasion, instruction, weather, date, wears, skips = [], occasionIsExplicit = false }) {
+  const context = interpretInstruction(instruction, selectedOccasion, occasionIsExplicit);
   const conditions = weatherFit(context, weather, date.getMonth());
   const recent = new Set(wears.map(entry => entry.fragranceId));
   const demoted = new Set(skips.filter(entry => entry.count >= 3).map(entry => entry.fragranceId));

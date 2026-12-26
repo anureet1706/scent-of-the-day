@@ -7,7 +7,7 @@ export const DEFAULT_CITY = {
 
 export const fragranceKey = fragrance => fragrance.profile_id || fragrance.id;
 
-const STORAGE_KEY = 'scent-of-the-day:v1';
+export const STORAGE_KEY = 'scent-of-the-day:v1';
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const key = value => clean(value).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
 const validID = value => typeof value === 'string' || Number.isFinite(value);
@@ -218,6 +218,11 @@ export function loadState() {
   }
 }
 
-export function saveState(state) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+export async function updateSavedState(update) {
+  const commit = () => {
+    const next = update(loadState().state);
+    if (next) localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    return next;
+  };
+  return globalThis.navigator?.locks ? navigator.locks.request(STORAGE_KEY, commit) : commit();
 }
