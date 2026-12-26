@@ -43,7 +43,7 @@ The bundled inventory preserves the 133 rows from the supplied export, including
 - `data.js` defines validation, display names and backup state. `picks.js` interprets instructions and ranks candidates. `weather.js` handles Open-Meteo. `insights.js` computes wear summaries. `app.js` wires up the screens.
 - After data edits, run `node scripts/check-picks.mjs`. It checks Office in cold and windy weather, a family dinner with a low-projection request, and a long flight in close quarters. It prints each pick and its rationale.
 
-**Research progress** · 123 of 133 entries reviewed, 115 with source links. Latest checkpoint covered rows 101–110.
+**Research progress** · 133 of 133 entries reviewed, 123 with source links. Latest checkpoint covered rows 111–120.
 
 The wear log, city and imported shelf are saved in localStorage for the browser profile and exact address you visit. They stay on that device until you transfer a **Settings → Export JSON** backup. **Import backup** replaces the current browser data. Wear dates follow the device calendar.
 
