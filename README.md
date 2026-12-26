@@ -39,10 +39,11 @@ The bundled inventory preserves the 133 rows from the supplied export, including
 4. Prefer the direct HTTPS image from the verified product or database page. Verify that it depicts the same edition. Work in small batches and commit the curated JSON and any progress changes here.
 
 - `data/collection.json` contains the shelf, enrichment and source links. Row order follows the supplied inventory.
+- `scripts/merge-research.mjs` merges a batch keyed by one-based inventory row number. Give each verified field a matching entry in `sources[].supports`. If a record is the same fragrance in another format, use `{"same_as": 7}` with its verified profile in the same batch file. Run `node scripts/merge-research.mjs merge path/to/research.json 1 22` for a range. Run `node scripts/merge-research.mjs audit collection-unknowns.md` to regenerate the field report.
 - `data.js` defines validation, display names and backup state. `picks.js` interprets instructions and ranks candidates. `weather.js` handles Open-Meteo. `insights.js` computes wear summaries. `app.js` wires up the screens.
 - After data edits, run the app and check Office in cold and windy weather, a family dinner with a low-projection request, and a long flight in close quarters. Review each pick and its rationale.
 
-**Research progress** · 44 of 133 entries reviewed, 44 with source links. Latest batch covered rows 23–44.
+**Research progress** · 44 of 133 entries reviewed, 44 with source links. Rows 1–44 have completed evidence review.
 
 The wear log, city and imported shelf are saved in localStorage for the browser profile and exact address you visit. They stay on that device until you transfer a **Settings → Export JSON** backup. **Import backup** replaces the current browser data. Wear dates follow the device calendar.
 
