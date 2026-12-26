@@ -29,6 +29,21 @@ Keep raw exports outside the repository. To replace the bundled file, save a cur
 
 Fragrance metadata uses `unknown` where a source could not verify a field. Projection and longevity are separate properties. Ratings on fragrance databases reflect reported experience and can vary by application, skin and environment. The picker rates notes and weather when wearability tags are missing.
 
+## Collection research handoff
+
+The bundled inventory preserves the 133 rows from the supplied export, including separate formats of the same scent. The export had no ownership field, so the supplied shelf was marked `owned`. Each row preserves the original name, brand, format and volume. The UI displays an item explicitly labeled “Travel Spray” in its name under the travel-spray filter. Keep item IDs stable. Use `profile_id` to link verified copies of the same formula and concentration.
+
+1. Check the exact concentration and flanker first. Leave an ambiguous rendition unverified until the bottle or sample can disambiguate it.
+2. Prefer official brand pages for names, notes and product images. Use Parfumo and Fragrantica for community performance and wearability evidence. Preserve an exact page link and the supported fields in the row's `sources` array. Treat a named season or setting as a source's recommendation.
+3. Record longevity and projection independently. Keep community scores on their original scale and identify the source. Leave any unsupported field `unknown`.
+4. Prefer the direct HTTPS image from the verified product or database page. Verify that it depicts the same edition. Work in small batches and commit the curated JSON and any progress changes here.
+
+- `data/collection.json` contains the shelf, enrichment and source links. Row order follows the supplied inventory.
+- `data.js` defines validation, display names and backup state. `picks.js` interprets instructions and ranks candidates. `weather.js` handles Open-Meteo. `insights.js` computes wear summaries. `app.js` wires up the screens.
+- After data edits, run the app and check Office in cold and windy weather, a family dinner with a low-projection request, and a long flight in close quarters. Review each pick and its rationale.
+
+**Research progress** · 133 inventory entries imported. Source review in progress.
+
 The wear log, city and imported shelf are saved in localStorage for the browser profile and exact address you visit. They stay on that device until you transfer a **Settings → Export JSON** backup. **Import backup** replaces the current browser data. Wear dates follow the device calendar.
 
 ## Weather and recommendations

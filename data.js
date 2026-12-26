@@ -10,7 +10,13 @@ const clean = value => typeof value === 'string' ? value.trim() : '';
 const key = value => clean(value).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
 const validID = value => typeof value === 'string' || Number.isFinite(value);
 const list = value => (Array.isArray(value) ? value : clean(value).split(/[,;|]/))
-  .map(clean).filter(Boolean);
+  .map(clean).filter(item => item && item.toLowerCase() !== 'unknown');
+
+export function displayName({ name, house }) {
+  const prefix = house + ' ';
+  const short = name.toLowerCase().startsWith(prefix.toLowerCase()) ? name.slice(prefix.length) : name;
+  return short.replace(/\s*\((?:full bottle|\d+(?:\.\d+)?\s*ml(?:\s+travel spray)?)\)\s*$/i, '') || name;
+}
 
 function dateIsValid(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -58,7 +64,7 @@ export function normalizeCollection(input) {
       throw new Error('Owned record ' + (index + 1) + ' needs a unique ID, house and name.');
     }
     ids.add(id);
-    const kind = key(record.kind);
+    const kind = /\(\d+(?:\.\d+)?\s*ml\s+travel spray\)/i.test(name) ? 'travel spray' : key(record.kind);
     const size = Number(record.size_ml);
     return [{
       id, house, name,

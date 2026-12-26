@@ -1,9 +1,9 @@
-import { OCCASIONS } from './data.js';
+import { OCCASIONS, displayName } from './data.js';
 
 const DAY = 86400000;
 const stamp = date => Date.parse(date + 'T00:00:00Z');
 const fromStamp = time => new Date(time).toISOString().slice(0, 10);
-const label = item => item.house + ' · ' + item.name;
+const label = item => item.house + ' · ' + displayName(item);
 
 export function summarizeWears(collection, wears, today) {
   const todayTime = stamp(today);

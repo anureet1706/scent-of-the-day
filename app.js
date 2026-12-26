@@ -1,7 +1,7 @@
 import {
-  OCCASIONS, SEASONS, KINDS, dateKey, loadState, saveState, normalizeCollection, normalizeBackup,
+  OCCASIONS, SEASONS, KINDS, dateKey, displayName, loadState, saveState, normalizeCollection, normalizeBackup,
 } from './data.js';
-import { recommend, selectPicks } from './picks.js';
+import { interpretInstruction, recommend, selectPicks } from './picks.js';
 import { findCities, getForecast } from './weather.js';
 import { summarizeWears } from './insights.js';
 
@@ -29,7 +29,7 @@ const today = () => dateKey();
 const formatDate = (day, options = { month: 'short', day: 'numeric', year: 'numeric' }) =>
   new Date(day + 'T12:00:00').toLocaleDateString(undefined, options);
 const wearFor = id => state.wears.find(entry => entry.fragranceId === id && entry.date === today());
-const title = fragrance => fragrance.house + ' ' + fragrance.name;
+const title = fragrance => fragrance.house + ' ' + displayName(fragrance);
 
 function toast(message) {
   const output = document.querySelector('#toast');
@@ -114,7 +114,7 @@ function renderPicks({ shuffle = false, replace = false } = {}) {
   view.querySelector('[data-shuffle]').disabled = result.ranked.length <= 3;
   view.querySelector('#picks').innerHTML = shown.length ? shown.map(({ fragrance, reason }) =>
     '<article class="pick"><div class="pick-top">' + artwork(fragrance) + '<div><p class="eyebrow">' +
-    e(fragrance.house) + '</p><h3>' + e(fragrance.name) + '</h3></div></div><p class="reason">' +
+    e(fragrance.house) + '</p><h3>' + e(displayName(fragrance)) + '</h3></div></div><p class="reason">' +
     e(reason) + '</p>' + wearButton(fragrance) + '</article>').join('') :
     '<p class="empty">' + e(bundledError && state.collection === null ? bundledError : 'Import a collection with owned fragrances to see picks.') + '</p>';
   view.querySelector('#shelf-caption').innerHTML = (state.collection === null ? 'Bundled shelf' : 'Imported shelf') +
@@ -169,7 +169,7 @@ function renderCollectionResults() {
   view.querySelector('#collection-count').textContent = results.length + ' of ' + owned().length + ' owned fragrances';
   view.querySelector('#collection-results').innerHTML = results.length ? results.map(item =>
     '<article class="collection-card">' + (item.photo_url ? artwork(item) : '') + '<div><p class="eyebrow">' + e(item.house) +
-    '</p><h3>' + e(item.name) + '</h3></div><p class="tag">' + e([item.kind, item.size_ml ? item.size_ml + ' mL' : '',
+    '</p><h3>' + e(displayName(item)) + '</h3></div><p class="tag">' + e([item.kind, item.size_ml ? item.size_ml + ' mL' : '',
       item.longevity && item.longevity !== 'unknown' ? (typeof item.longevity === 'number' ? item.longevity + ' h' : item.longevity) : '',
       item.projection && item.projection !== 'unknown' ? item.projection + ' projection' : '',
       item.scent_family !== 'unknown' ? item.scent_family : ''].filter(Boolean).join(' · ')) +
@@ -283,7 +283,7 @@ function renderLog() {
     '<div class="section-head"><p class="muted">' + entries.length + (entries.length === 1 ? ' wear' : ' wears') +
     '</p><button class="button primary" data-search-wear>＋ Log a wear</button></div>' +
     (entries.length ? entries.map(entry =>
-      '<article class="entry"><div><h3>' + e(entry.name) + '</h3><p class="muted">' +
+      '<article class="entry"><div><h3>' + e(displayName(entry)) + '</h3><p class="muted">' +
       e([entry.house, formatDate(entry.date), entry.occasion, entry.rating ? '★ ' + entry.rating + '/5' : ''].filter(Boolean).join(' · ')) +
       '</p>' + (entry.note ? '<p>' + e(entry.note) + '</p>' : '') + '</div><div class="actions">' +
       '<button class="button" data-edit="' + e(entry.id) + '">Edit</button>' +
@@ -299,10 +299,7 @@ function logWear(id) {
     editWear(existing.id);
     return;
   }
-  const { context } = recommend({
-    collection: [], selectedOccasion: state.settings.occasion, instruction, weather: forecast,
-    date: new Date(), wears: [],
-  });
+  const context = interpretInstruction(instruction, state.settings.occasion);
   const entry = {
     id: Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join(''),
     fragranceId: id, name: fragrance.name, house: fragrance.house,
@@ -311,7 +308,7 @@ function logWear(id) {
   if (!persist({ ...state, wears: [entry, ...state.wears] })) return;
   if (modal.open) modal.close();
   refreshWearView(id);
-  toast('Logged ' + fragrance.name + '.');
+  toast('Logged ' + displayName(fragrance) + '.');
 }
 
 function refreshWearView(fragranceId) {
@@ -338,7 +335,7 @@ function renderWearSearch(value) {
     item.name.toLowerCase().includes(query)).slice(0, 12);
   modalContent.querySelector('#wear-search-results').innerHTML = results.length ? results.map(item =>
     '<button type="button" class="button search-result" data-wear="' + e(item.id) + '">' +
-    e(item.name + ' · ' + item.house) + (wearFor(item.id) ? ' · Edit today’s wear' : ' · Wore today') + '</button>').join('') :
+    e(displayName(item) + ' · ' + item.house) + (wearFor(item.id) ? ' · Edit today’s wear' : ' · Wore today') + '</button>').join('') :
     '<p class="muted">No owned fragrances match.</p>';
 }
 
@@ -346,7 +343,7 @@ function editWear(id) {
   const entry = state.wears.find(item => item.id === id);
   if (!entry) return;
   openModal('Edit wear', '<form class="stack" id="wear-form" data-id="' + e(id) + '"><p>' +
-    e(entry.name + ' · ' + entry.house) + '</p><label>Date<input type="date" name="date" required max="' +
+    e(displayName(entry) + ' · ' + entry.house) + '</p><label>Date<input type="date" name="date" required max="' +
     today() + '" value="' + e(entry.date) + '"></label><label>Occasion<select name="occasion">' +
     options(OCCASIONS, entry.occasion) + '</select></label><label>Rating<select name="rating">' +
     options(['1', '2', '3', '4', '5'], entry.rating ? String(entry.rating) : '', 'No rating') +
@@ -375,7 +372,7 @@ function saveWear(form) {
 function confirmDelete(id) {
   const entry = state.wears.find(item => item.id === id);
   if (!entry) return;
-  openModal('Delete wear?', '<div class="stack"><p>' + e(entry.name + ' · ' + formatDate(entry.date)) +
+  openModal('Delete wear?', '<div class="stack"><p>' + e(displayName(entry) + ' · ' + formatDate(entry.date)) +
     '</p><div class="actions"><button class="button" data-edit="' + e(id) + '">Cancel</button>' +
     '<button class="button primary" data-confirm-delete="' + e(id) + '">Delete wear</button></div></div>');
 }
