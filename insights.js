@@ -1,18 +1,18 @@
-import { OCCASIONS, displayName } from './data.js';
+import { OCCASIONS, backfillWearFormats, formatLabel, fragranceKey, fragranceLabel } from './data.js';
 
 const DAY = 86400000;
 const stamp = date => Date.parse(date + 'T00:00:00Z');
 const fromStamp = time => new Date(time).toISOString().slice(0, 10);
-const label = item => item.house + ' · ' + displayName(item);
 
 export function summarizeWears(collection, wears, today) {
   const todayTime = stamp(today);
   const loggedDays = new Set(wears.map(entry => entry.date));
   const byItem = new Map();
   const byOccasion = new Map(OCCASIONS.map(occasion => [occasion, 0]));
-  for (const entry of wears) {
-    const summary = byItem.get(entry.fragranceId) ?? { name: label(entry), count: 0, last: '' };
+  for (const entry of backfillWearFormats(wears, collection)) {
+    const summary = byItem.get(entry.fragranceId) ?? { fragrance: entry, count: 0, last: '', formats: new Set() };
     summary.count += 1;
+    summary.formats.add(formatLabel(entry));
     if (entry.date > summary.last) summary.last = entry.date;
     byItem.set(entry.fragranceId, summary);
     byOccasion.set(entry.occasion, (byOccasion.get(entry.occasion) ?? 0) + 1);
@@ -21,23 +21,31 @@ export function summarizeWears(collection, wears, today) {
   const byFragrance = new Map();
   const ownedIDs = new Set(collection.map(item => item.id));
   for (const item of collection) {
-    const key = item.profile_id || item.id;
+    const key = fragranceKey(item);
     const wear = byItem.get(item.id);
-    const summary = byFragrance.get(key) ?? { name: label(item), count: 0, last: '' };
+    const summary = byFragrance.get(key) ?? {
+      fragrance: item, count: 0, last: '', shelfFormats: new Set(), formats: new Set(),
+    };
+    summary.shelfFormats.add(formatLabel(item));
     summary.count += wear?.count ?? 0;
-    if (wear && wear.last > summary.last) summary.last = wear.last;
+    if (wear) {
+      for (const format of wear.formats) summary.formats.add(format);
+      if (wear.last > summary.last) summary.last = wear.last;
+    }
     byFragrance.set(key, summary);
   }
   const mostWorn = [...byFragrance.values(), ...[...byItem].filter(([id]) => !ownedIDs.has(id)).map(([, entry]) => entry)]
     .filter(entry => entry.count > 0)
+    .map(({ fragrance, formats, count, last }) => ({ name: fragranceLabel(fragrance, formats), count, last }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 
   const neglected = [...byFragrance.values()].flatMap(entry => {
     if (!entry.last) return [];
     const days = Math.floor((todayTime - stamp(entry.last)) / DAY);
-    return days >= 60 ? [{ name: entry.name, days }] : [];
+    return days >= 60 ? [{ name: fragranceLabel(entry.fragrance, entry.shelfFormats), days }] : [];
   }).sort((a, b) => b.days - a.days || a.name.localeCompare(b.name));
-  const never = [...byFragrance.values()].filter(entry => !entry.last).map(entry => entry.name)
+  const never = [...byFragrance.values()].filter(entry => !entry.last)
+    .map(entry => fragranceLabel(entry.fragrance, entry.shelfFormats))
     .sort((a, b) => a.localeCompare(b));
 
   let streak = 0;

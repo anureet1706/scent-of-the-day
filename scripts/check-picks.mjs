@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_CITY, OCCASIONS, displayName, fragranceKey, normalizeBackup, normalizeCollection, recordSkip } from '../data.js';
+import {
+  DEFAULT_CITY, OCCASIONS, backfillWearFormats, displayName, formatLabel, fragranceFormat, fragranceKey, fragranceLabel,
+  normalizeBackup, normalizeCollection, recordSkip,
+} from '../data.js';
+import { summarizeWears } from '../insights.js';
 import { projectionTier, recommend, replacePick, selectPicks } from '../picks.js';
 
 const collection = normalizeCollection(JSON.parse(readFileSync(new URL('../data/collection.json', import.meta.url))));
@@ -80,4 +84,25 @@ for (let count = 0; count < 3; count++) skips = recordSkip(skips, first);
 const restored = normalizeBackup(JSON.parse(JSON.stringify({ ...initial, skips })));
 assert.equal(restored.skips[0].count, 3);
 assert.notEqual(rank('Office', '', restored.skips)[0].fragrance.id, first.id);
+
+const grisCharnel = collection.filter(item => item.house === 'BDK Parfums' && displayName(item).startsWith('Gris Charnel'));
+const decant = grisCharnel.find(item => item.size_ml === 1);
+const bottle = grisCharnel.find(item => item.size_ml === 100);
+assert.equal(fragranceLabel(decant), 'Gris Charnel · BDK Parfums · 1 ml decant');
+assert.equal(fragranceLabel(bottle), 'Gris Charnel EDP · BDK Parfums · 100 ml bottle');
+assert.equal(formatLabel({ name: 'Example (7.5ml Travel Spray)' }), '7.5 ml travel spray');
+const oldWear = { id: 'legacy', fragranceId: decant.id, name: decant.name, house: decant.house,
+  date: '2026-12-25', occasion: 'Office', rating: null, note: '' };
+const bottleWear = { ...oldWear, id: 'bottle', fragranceId: bottle.id, name: bottle.name,
+  format: fragranceFormat(bottle) };
+const wearBackup = normalizeBackup({ ...initial, wears: [oldWear, bottleWear] });
+const migrated = backfillWearFormats(wearBackup.wears, [bottle], grisCharnel);
+assert.equal(formatLabel(migrated[0]), '1 ml decant');
+assert.equal(formatLabel(migrated[1]), '100 ml bottle');
+assert.equal(formatLabel(backfillWearFormats([migrated[1]], [{ ...bottle, size_ml: 50 }])[0]), '100 ml bottle');
+assert.equal(formatLabel(backfillWearFormats([oldWear], [bottle])[0]), 'Size and kind unknown');
+const totals = summarizeWears(grisCharnel, migrated, '2026-12-25').mostWorn;
+assert.equal(totals[0].count, 2);
+assert.ok(totals[0].name.endsWith('1 ml decant / 100 ml bottle'));
+console.log('Verified distinct bottle and decant labels, legacy wear backfill, and preserved wear snapshots.');
 console.log('\nProjection ceilings, occasion priority, targeted replacement, and skip backup checks passed.');

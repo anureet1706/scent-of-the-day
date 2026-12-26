@@ -86,8 +86,8 @@ label > input, label > select, label > textarea { margin-top: 4px; }
   padding: 0; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left;
 }
 .pick-title { display: grid; gap: 3px; min-width: 0; }
-.pick-title .eyebrow { font-family: var(--sans); }
-.pick-top:hover .pick-title > span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+.pick-title .eyebrow, .pick-title .tag { font-family: var(--sans); }
+.pick-top:hover .pick-title > span:nth-child(2) { text-decoration: underline; text-underline-offset: 3px; }
 .scent-icon {
   flex: none; width: 44px; height: 48px; display: grid; place-items: center; border-radius: 8px;
   color: #f2d09f; background: #4b3228; border: 1px solid #654636; font: 1.37rem var(--serif); overflow: hidden;

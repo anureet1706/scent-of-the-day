@@ -20,6 +20,37 @@ export function displayName({ name, house }) {
   return short.replace(/\s*\((?:full bottle|\d+(?:\.\d+)?\s*ml(?:\s+travel spray)?)\)\s*$/i, '') || name;
 }
 
+export function fragranceFormat({ name, kind, size_ml }) {
+  const suffix = clean(name).match(/\((?:(\d+(?:\.\d+)?)\s*ml(?:\s+(travel spray))?|(full bottle))\)\s*$/i);
+  const suppliedKind = key(kind) === 'unknown' ? '' : clean(kind);
+  const type = suffix?.[2] || suppliedKind || suffix?.[3] || '';
+  const size = [size_ml, suffix?.[1]].map(Number).find(amount => Number.isFinite(amount) && amount > 0);
+  return {
+    kind: KINDS.find(item => key(item) === key(type)) ?? type,
+    size_ml: size ?? null,
+  };
+}
+
+export function formatLabel(item) {
+  const { kind, size_ml } = fragranceFormat(item.format ?? item);
+  const type = kind === 'Full bottle' ? 'bottle' : kind.toLowerCase();
+  if (size_ml && type) return size_ml + ' ml ' + type;
+  if (size_ml) return size_ml + ' ml, kind unknown';
+  return type ? type + ', size unknown' : 'Size and kind unknown';
+}
+
+export function fragranceLabel(item, formats = [formatLabel(item)]) {
+  return [displayName(item), item.house, [...formats].join(' / ')].join(' · ');
+}
+
+export function backfillWearFormats(wears, collection, bundled = []) {
+  const itemsById = new Map([...bundled, ...collection].map(item => [item.id, item]));
+  return wears.map(entry => {
+    const item = itemsById.get(entry.fragranceId);
+    return entry.format || !item ? entry : { ...entry, format: fragranceFormat(item) };
+  });
+}
+
 function dateIsValid(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value + 'T00:00:00Z');
@@ -69,13 +100,10 @@ export function normalizeCollection(input) {
       throw new Error('Owned record ' + (index + 1) + ' needs a unique ID, house and name.');
     }
     ids.add(id);
-    const kind = /\(\d+(?:\.\d+)?\s*ml\s+travel spray\)/i.test(name) ? 'travel spray' : key(record.kind);
-    const size = Number(record.size_ml);
     return [{
       id, house, name,
       profile_id: clean(record.profile_id) || id,
-      kind: KINDS.find(item => key(item) === kind) ?? clean(record.kind),
-      size_ml: Number.isFinite(size) && size > 0 ? size : null,
+      ...fragranceFormat(record),
       seasons: tags(record.seasons, SEASONS, { autumn: 'Fall', 'all season': 'All seasons', 'all seasons': 'All seasons', 'year round': 'All seasons' }),
       occasions: tags(record.occasions, OCCASIONS, { work: 'Office', 'office safe': 'Office', 'date night': 'Date', 'family gathering': 'Family', travel: 'Flight', evening: 'Evening out', formal: 'Evening out' }),
       longevity: Number.isFinite(record.longevity) ? record.longevity : clean(record.longevity),
@@ -119,6 +147,7 @@ export function normalizeWears(input) {
     days.add(day);
     return {
       id, fragranceId, name: clean(entry.name), house: clean(entry.house), date: entry.date,
+      ...(entry.format ? { format: fragranceFormat(entry.format) } : {}),
       occasion: OCCASIONS.includes(entry.occasion) ? entry.occasion : 'Casual',
       rating: Number.isInteger(entry.rating) && entry.rating >= 1 && entry.rating <= 5 ? entry.rating : null,
       note: clean(entry.note).slice(0, 400),
@@ -138,7 +167,7 @@ function normalizeSkips(input = []) {
       throw new Error('The backup has an invalid skip entry.');
     }
     ids.add(fragranceId);
-    return { fragranceId, name, house, count };
+    return { fragranceId, name, house, count, ...(entry.format ? { format: fragranceFormat(entry.format) } : {}) };
   });
 }
 
@@ -147,6 +176,7 @@ export function recordSkip(skips, fragrance) {
   const previous = skips.find(entry => entry.fragranceId === fragranceId);
   const entry = {
     fragranceId, name: fragrance.name, house: fragrance.house,
+    format: fragranceFormat(fragrance),
     count: Math.min(Number.MAX_SAFE_INTEGER, (previous?.count ?? 0) + 1),
   };
   return previous ? skips.map(item => item === previous ? entry : item) : [...skips, entry];
