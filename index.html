@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#191311">
   <title>Scent of the Day</title>
   <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.js"></script>
+  <script type="module" id="app-entry" src="./releases/b52e0a379406718e/app.js"></script>
 </head>
 <body>
   <header class="site-header">
@@ -18,8 +18,29 @@
       <button id="settings-button" class="icon-button" aria-label="Settings" title="Settings">⚙</button>
     </div>
   </header>
-  <main id="view" tabindex="-1"><p class="empty">Loading your shelf…</p></main>
+  <main id="view" tabindex="-1">
+    <div id="app-loading" class="empty" role="status">
+      <p>Starting Scent of the Day…</p>
+      <a id="startup-retry" class="button" href="./" hidden>Reload app</a>
+    </div>
+  </main>
   <dialog id="modal" aria-labelledby="modal-title"><div id="modal-content"></div></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
+  <script>
+    (function () {
+      var status = document.getElementById('app-loading');
+      var retry = document.getElementById('startup-retry');
+      var url = new URL(window.location.href);
+      url.searchParams.set('reload', Date.now());
+      retry.href = url.href;
+      function showRetry() {
+        if (document.getElementById('app-loading') !== status) return;
+        status.querySelector('p').textContent = 'The app did not finish starting.';
+        retry.hidden = false;
+      }
+      document.getElementById('app-entry').addEventListener('error', showRetry);
+      window.setTimeout(showRetry, 10000);
+    }());
+  </script>
 </body>
 </html>

@@ -56,6 +56,8 @@ The review relies on official brand pages and Parfumo. Fragrantica blocked direc
 
 For future changes intended for GitHub, start from a fresh checkout of the repository. The initial workspace retains the original local commits. The GitHub connection recreated their file trees and commit messages on `main` with different commit IDs.
 
+After changing a browser JavaScript module, run `node scripts/build-release.mjs` and commit the new release directory and `index.html` with the source edits. `node scripts/build-release.mjs --check` verifies that the selected release matches the source. Keep earlier release directories available for cached pages.
+
 The wear log, skips, forecast location and imported shelf are saved in localStorage for the browser profile and exact address you visit. They stay on that device until you transfer a **Settings → Export JSON** backup. **Import backup** replaces the current browser data. Wear dates follow the device calendar.
 
 ## Weather and recommendations

@@ -60,7 +60,7 @@ export function dateIsValid(value) {
 function tags(value, options, aliases = {}) {
   return [...new Set(list(value).map(item => {
     const name = key(item);
-    return Object.hasOwn(aliases, name) ? aliases[name] :
+    return Object.prototype.hasOwnProperty.call(aliases, name) ? aliases[name] :
       options.find(option => key(option) === name) ?? item;
   }))];
 }

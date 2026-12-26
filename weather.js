@@ -1,9 +1,15 @@
 import { normalizeCity } from './data.js';
 
-async function fetchJSON(url, unavailable = 'Open-Meteo is unavailable right now.') {
-  const response = await fetch(url, { signal: AbortSignal.timeout(9000) });
-  if (!response.ok) throw new Error(unavailable);
-  return response.json();
+export async function fetchJSON(url, unavailable = 'Open-Meteo is unavailable right now.') {
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 9000);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(unavailable);
+    return await response.json();
+  } finally {
+    clearTimeout(deadline);
+  }
 }
 
 export async function findCities(query) {

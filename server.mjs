@@ -17,7 +17,9 @@ const staticFiles = new Map([
 
 createServer(async (request, response) => {
   const pathname = new URL(request.url, 'http://localhost').pathname;
-  const resource = staticFiles.get(pathname);
+  const releaseModule = /^\/releases\/[0-9a-f]{16}\/(?:app|data|picks|weather|insights)\.js$/.test(pathname);
+  const resource = staticFiles.get(pathname) ??
+    (releaseModule ? [pathname.slice(1), 'text/javascript; charset=utf-8'] : null);
   if (!resource || !['GET', 'HEAD'].includes(request.method)) {
     response.writeHead(404).end();
     return;

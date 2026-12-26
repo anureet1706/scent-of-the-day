@@ -4,7 +4,7 @@ import {
   fragranceLabel, backfillWearFormats, dateIsValid, hasWearOnDate, groupWearsByDate,
 } from './data.js';
 import { interpretInstruction, recommend, replacePick, selectPicks } from './picks.js';
-import { findCities, getForecast, reverseGeocodeCity } from './weather.js';
+import { fetchJSON, findCities, getForecast, reverseGeocodeCity } from './weather.js';
 import { summarizeWears } from './insights.js';
 
 const view = document.querySelector('#view');
@@ -12,7 +12,7 @@ const modal = document.querySelector('#modal');
 const modalContent = document.querySelector('#modal-content');
 let { state, warning } = loadState();
 let bundled = [];
-let bundledError = '';
+let bundledStatus = 'loading';
 let forecast = null;
 let forecastRequest = 0;
 let forecastStatus = 'Loading forecast…';
@@ -95,6 +95,17 @@ function pageHead(heading, description) {
   return '<header class="page-head"><h1>' + heading + '</h1><p>' + description + '</p></header>';
 }
 
+function shelfMessage(emptyMessage) {
+  if (state.collection === null) {
+    if (bundledStatus === 'loading') return '<p class="empty">Loading your shelf…</p>';
+    if (bundledStatus === 'failed') {
+      return '<div class="empty"><p>Could not load your shelf.</p>' +
+        '<button class="button" data-retry-shelf>Try again</button></div>';
+    }
+  }
+  return '<p class="empty">' + e(emptyMessage) + '</p>';
+}
+
 function wearButton(fragrance) {
   const worn = wornToday(fragrance.id);
   return '<button class="button' + (worn ? ' is-worn' : '') + '" data-wear="' + e(fragrance.id) +
@@ -168,9 +179,8 @@ function renderPicks({ shuffle = false, replace = false, skippedButton = null } 
   const grid = view.querySelector('#picks');
   if (!shown.length) {
     let message = 'Import a collection with owned fragrances to see picks.';
-    if (bundledError && state.collection === null) message = bundledError;
-    else if (owned().length) message = ceiling ? 'No more fragrances fit this projection limit.' : 'No more fragrances fit this plan.';
-    grid.innerHTML = '<p class="empty">' + e(message) + '</p>';
+    if (owned().length) message = ceiling ? 'No more fragrances fit this projection limit.' : 'No more fragrances fit this plan.';
+    grid.innerHTML = shelfMessage(message);
   } else if (skippedButton) {
     const index = previous.findIndex(pick => pick.fragrance.id === skippedButton.dataset.skip);
     const card = skippedButton.closest('.pick');
@@ -254,7 +264,7 @@ function renderCollectionResults() {
       '</p><p class="reason">' + e(fields.Notes) + '</p><p class="tag">' +
       e([fields.Seasons, fields.Occasions].filter(Boolean).join(' · ')) + '</p>' +
       wearButton(item) + '</article>';
-  }).join('') : '<p class="empty">No owned fragrances match these filters.</p>';
+  }).join('') : shelfMessage('No owned fragrances match these filters.');
 }
 
 function openModal(heading, content) {
@@ -471,7 +481,7 @@ function renderWearSearch(value) {
     '<button type="button" class="button search-result wear-search-result" data-new-wear="' + e(item.id) + '">' +
     '<span>' + e(fragranceLabel(item)) + '</span>' + (wornToday(item.id) ? '<span class="worn-badge">Worn today ✓</span>' : '') +
     '</button>').join('') :
-    '<p class="muted">No owned fragrances match.</p>';
+    shelfMessage('No owned fragrances match.');
 }
 
 function editWear(id) {
@@ -616,6 +626,7 @@ document.addEventListener('click', event => {
   if (button.hasAttribute('data-shuffle')) renderPicks({ shuffle: true });
   if (button.hasAttribute('data-skip')) skipPick(button);
   if (button.hasAttribute('data-details')) fragranceDetails(button.dataset.details);
+  if (button.hasAttribute('data-retry-shelf')) loadShelf();
   if (button.hasAttribute('data-import')) importDialog();
   if (button.hasAttribute('data-restore')) importDialog(true);
   if (button.hasAttribute('data-export')) exportBackup();
@@ -679,14 +690,26 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-try {
-  const response = await fetch(new URL('./data/collection.json', import.meta.url));
-  if (!response.ok) throw new Error();
-  bundled = normalizeCollection(await response.json());
-} catch {
-  bundledError = 'The bundled collection could not be loaded. Import a valid collection JSON to continue.';
+function renderShelfState() {
+  render();
+  const search = modalContent.querySelector('#wear-search');
+  if (modal.open && search) renderWearSearch(search.value);
 }
-state.wears = backfillWearFormats(state.wears, owned(), bundled);
-render();
+
+async function loadShelf() {
+  bundledStatus = 'loading';
+  renderShelfState();
+  try {
+    const shelfURL = new URL('./data/collection.json', document.baseURI);
+    bundled = normalizeCollection(await fetchJSON(shelfURL, 'Could not load your shelf.'));
+    bundledStatus = 'ready';
+    state.wears = backfillWearFormats(state.wears, owned(), bundled);
+  } catch {
+    bundledStatus = 'failed';
+  }
+  renderShelfState();
+}
+
+loadShelf();
 refreshWeather();
 if (warning) toast(warning);
