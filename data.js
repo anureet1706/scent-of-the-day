@@ -72,6 +72,12 @@ function noteList(notes) {
   return [...new Set(list(notes))];
 }
 
+function noteLayers(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const layers = { top: list(value.top), heart: [...new Set([...list(value.middle), ...list(value.heart)])], base: list(value.base) };
+  return Object.values(layers).some(layer => layer.length) ? layers : null;
+}
+
 function photoURL(value) {
   const raw = clean(value);
   if (!raw) return null;
@@ -100,6 +106,7 @@ export function normalizeCollection(input) {
       throw new Error('Owned record ' + (index + 1) + ' needs a unique ID, house and name.');
     }
     ids.add(id);
+    const layers = noteLayers(record.note_layers ?? record.notes);
     return [{
       id, house, name,
       profile_id: clean(record.profile_id) || id,
@@ -112,6 +119,7 @@ export function normalizeCollection(input) {
         ? record.projection_score : null,
       scent_family: clean(record.scent_family),
       notes: key(record.notes) === 'unknown' ? [] : noteList(record.notes),
+      ...(layers ? { note_layers: layers } : {}),
       photo_url: photoURL(record.photo_url),
       status: 'owned',
       want_full_bottle: record.want_full_bottle === true,

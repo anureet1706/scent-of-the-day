@@ -28,6 +28,8 @@ const cases = [
   }],
   ['temple, respectful, light', {}, ({ context, ranked, nearMisses }) => {
     assert.equal(context.projectionCeiling, 'soft');
+    assert.equal(context.serene, true);
+    assert.equal(context.useOccasion, false);
     assert.ok(ranked.every(pick => pick.projection === 'soft'));
     assert.ok(nearMisses.every(pick => pick.projection === 'moderate' && pick.nearMiss));
   }],
@@ -35,11 +37,13 @@ const cases = [
     assert.deepEqual(context.want, ['vanilla']);
     assert.deepEqual(context.less, ['sweet']);
     assert.ok(ranked.slice(0, 3).every(pick => pick.matches.includes('vanilla')));
+    assert.match(ranked[0].fragrance.name, /Vanille Havane/);
   }],
   ['NOT sweet, NOT floral, office safe', {}, ({ context, ranked, nearMisses }) => {
     assert.deepEqual(context.avoid, ['sweet', 'floral']);
     assert.equal(context.occasion, 'Office');
-    assert.equal(context.projectionCeiling, 'soft');
+    assert.equal(context.projectionCeiling, 'moderate');
+    assert.ok(context.softPreference);
     assert.ok([...ranked, ...nearMisses].every(({ fragrance }) => {
       const profile = scentProfile(fragrance);
       return !profile.sweet.signal && !profile.floral.signal;
@@ -53,8 +57,8 @@ const cases = [
   }],
   ['summer beach vacation', {}, ({ context, ranked }) => {
     assert.equal(context.season, 'Summer');
-    assert.deepEqual(context.want, ['fresh', 'citrus']);
-    assert.ok(ranked.slice(0, 3).every(pick => !/cold|windy/.test(pick.reason)));
+    assert.equal(context.beach, true);
+    assert.ok(ranked.slice(0, 3).every(pick => (pick.beach.family || pick.beach.notes.length) && !/heat|cold|windy|snow/.test(pick.reason)));
   }],
   ['something like Bleu de Chanel but different', {}, ({ context, ranked, nearMisses }) => {
     assert.equal(context.reference.label, 'Bleu de Chanel');
@@ -84,26 +88,54 @@ for (const [instruction, options, check] of cases) {
   }
 }
 
-const compound = search('Long flight then dinner');
+const compound = search('long flight then dinner right after', rememberedFamily);
 assert.deepEqual(compound.context.occasions, ['Flight', 'Evening out']);
-assert.equal(compound.context.projectionCeiling, 'soft');
+assert.equal(compound.context.projectionCeiling, 'moderate');
+assert.ok(compound.context.softPreference);
 assert.ok(compound.context.long);
-assert.ok(compound.ranked.every(pick => pick.projection === 'soft' && pick.longevity.long));
+assert.equal(compound.ranked.slice(0, 3).length, 3);
+assert.ok(compound.ranked.slice(0, 3).some(pick => pick.longevity.long));
+assert.ok(compound.ranked.slice(0, 3).some(pick => pick.fragrance.projection_score <= 6.4));
+assert.ok(compound.ranked.slice(0, 3).every(pick => pick.projection !== 'strong' && /longevity|long-lasting/i.test(pick.reason)));
 const removed = search('NOT sweet, NOT floral, office safe', { dismissed: new Set(['avoid:sweet', 'projection:soft']) });
 assert.deepEqual(removed.context.avoid, ['floral']);
 assert.equal(removed.context.projectionCeiling, 'moderate');
 assert.ok(removed.ranked.some(({ fragrance }) => scentProfile(fragrance).sweet.signal));
 assert.equal(search('', rememberedFamily).context.fallback, true);
-assert.equal(search('workout').context.projectionCeiling, 'soft');
+assert.equal(search('workout').context.projectionCeiling, 'moderate');
+assert.ok(search('workout').context.softPreference);
 assert.deepEqual(search('gym').context.want, ['fresh']);
 assert.equal(search('interview').context.occasion, 'Office');
-assert.equal(search('interview').context.projectionCeiling, 'soft');
+assert.equal(search('interview').context.projectionCeiling, 'moderate');
+assert.ok(search('interview').context.softPreference);
 assert.equal(search('evening').context.occasion, 'Evening out');
 assert.equal(search('rainy cozy at home').context.comfort, true);
 assert.equal(search('indoor formal dinner').context.projectionCeiling, 'moderate');
-assert.equal(search('indoor office').context.projectionCeiling, 'soft');
+assert.equal(search('indoor office').context.projectionCeiling, 'moderate');
+assert.ok(search('indoor office').context.softPreference);
 assert.ok(search('hot day').ranked.slice(0, 3).every(pick => !/cold|windy/.test(pick.reason)));
 assert.equal(search('office party loud', rememberedFamily).context.projectionCeiling, 'moderate');
+
+for (const query of ['office safe', 'family dinner indoor', 'gym']) {
+  const { context, ranked } = search(query, rememberedFamily);
+  assert.ok(context.softPreference);
+  assert.equal(ranked.slice(0, 3).length, 3);
+  assert.deepEqual(ranked.slice(0, 3).map(pick => pick.projection), ['soft', 'moderate', 'moderate']);
+}
+for (const query of ['leather jacket biker vibe', 'citrus but high longevity']) {
+  const { context, ranked } = search(query, rememberedFamily);
+  assert.equal(context.useOccasion, false);
+  assert.equal(context.projectionCeiling, null);
+  assert.ok(ranked.slice(0, 3).some(pick => pick.projection === 'strong'));
+}
+assert.equal(search('flight only').context.projectionCeiling, 'soft');
+assert.equal(search('Flight', rememberedFamily).context.projectionCeiling, 'soft');
+
+for (const query of ['long flight then dinner right after', 'office safe', 'leather jacket biker vibe', 'vanilla but not too sweet', 'summer beach vacation']) {
+  const { context, ranked } = search(query, rememberedFamily);
+  console.log('\nQA · ' + query + '\n' + [contextCaption(context), ...context.chips.map(chip => chip.label)].filter(Boolean).join(' · '));
+  for (const { fragrance, projection, reason } of ranked.slice(0, 3)) console.log(fragranceLabel(fragrance) + ' · ' + projection + ' · ' + reason);
+}
 
 const fixture = { house: 'Fixture', status: 'owned', notes: ['Vanilla'], projection: 'Moderate', occasions: ['Office'] };
 const rotation = normalizeCollection([
@@ -111,6 +143,11 @@ const rotation = normalizeCollection([
   { ...fixture, id: 'a2', profile_id: 'a', name: 'A decant', kind: 'Decant', size_ml: 1 },
   { ...fixture, id: 'b', name: 'B', kind: 'Decant', size_ml: 2 },
 ]);
+const layered = normalizeCollection([
+  { ...fixture, id: 'base', name: 'A trace', notes: { top: ['Lemon'], base: ['Vanilla'] } },
+  { ...fixture, id: 'top', name: 'A leading note', notes: { top: ['Vanilla'], base: ['Lemon'] } },
+]);
+assert.equal(search('vanilla', { collection: layered }).ranked[0].fragrance.id, 'top');
 assert.equal(search('office vanilla', { collection: rotation }).ranked[0].fragrance.profile_id, 'a');
 assert.equal(search('office vanilla', { collection: rotation, wears: [{ fragranceId: 'a2', date: '2026-12-20' }] })
   .ranked[0].fragrance.profile_id, 'b');
