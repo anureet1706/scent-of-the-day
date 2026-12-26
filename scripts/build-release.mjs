@@ -13,8 +13,12 @@ const release = 'releases/' + version + '/';
 
 const html = await readText('index.html');
 const entryPath = /(<script type="module" id="app-entry" src=")\.\/(?:releases\/[0-9a-f]{16}\/)?app\.js(?=">)/;
+const stylePath = /(<link rel="stylesheet" href="\.\/styles\.css)(?:\?v=[0-9a-f]{16})?(?=">)/;
 if (!entryPath.test(html)) throw new Error('The app entry script is missing from index.html.');
-const updatedHTML = html.replace(entryPath, (_, prefix) => prefix + './' + release + 'app.js');
+if (!stylePath.test(html)) throw new Error('The stylesheet is missing from index.html.');
+const styleVersion = createHash('sha256').update(await readText('styles.css')).digest('hex').slice(0, 16);
+const updatedHTML = html.replace(entryPath, (_, prefix) => prefix + './' + release + 'app.js')
+  .replace(stylePath, (_, href) => href + '?v=' + styleVersion);
 if (checkOnly && updatedHTML !== html) throw new Error('Run node scripts/build-release.mjs to publish this source version.');
 
 if (!checkOnly) await mkdir(new URL(release, root), { recursive: true });

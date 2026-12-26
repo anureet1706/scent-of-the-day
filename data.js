@@ -1,11 +1,20 @@
 export const OCCASIONS = ['Office', 'Casual', 'Date', 'Family', 'Flight', 'Evening out'];
 export const SEASONS = ['Spring', 'Summer', 'Fall', 'Winter'];
 export const KINDS = ['Full bottle', 'Decant', 'Travel spray'];
+export const MIN_SPRAYS = 1;
+export const MAX_SPRAYS = 20;
+export const QUICK_WEAR_WINDOW = 3000;
 export const DEFAULT_CITY = {
   label: 'Sherwood Park, Alberta', latitude: 53.5168, longitude: -113.3187,
 };
 
 export const fragranceKey = fragrance => fragrance.profile_id || fragrance.id;
+
+export function shelfCount(items) {
+  const vessels = items.length;
+  const fragrances = new Set(items.map(fragranceKey)).size;
+  return vessels + (vessels === 1 ? ' vessel' : ' vessels') + ' · ' + fragrances + (fragrances === 1 ? ' fragrance' : ' fragrances');
+}
 
 export const STORAGE_KEY = 'scent-of-the-day:v1';
 const clean = value => typeof value === 'string' ? value.trim() : '';
@@ -15,9 +24,20 @@ const list = value => (Array.isArray(value) ? value : clean(value).split(/[,;|]/
   .map(clean).filter(item => item && item.toLowerCase() !== 'unknown');
 
 export function displayName({ name, house }) {
-  const prefix = house + ' ';
-  const short = name.toLowerCase().startsWith(prefix.toLowerCase()) ? name.slice(prefix.length) : name;
-  return short.replace(/\s*\((?:full bottle|\d+(?:\.\d+)?\s*ml(?:\s+travel spray)?)\)\s*$/i, '') || name;
+  const short = name.replace(/\s*\((?:full bottle|\d+(?:\.\d+)?\s*ml(?:\s+travel spray)?)\)\s*$/i, '');
+  const words = text => [...text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  const plain = word => word.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const brand = words(house).map(([word]) => plain(word));
+  const parts = words(short);
+  if (!brand.length || parts.length <= brand.length) return short || name;
+  let start = 0;
+  let end = parts.length;
+  const matchesBrand = index => brand.every((word, position) => word === plain(parts[index + position][0]));
+  while (end - start > brand.length && matchesBrand(start)) start += brand.length;
+  while (end - start > brand.length && matchesBrand(end - brand.length)) end -= brand.length;
+  const begin = start ? parts[start - 1].index + parts[start - 1][0].length : 0;
+  const finish = end < parts.length ? parts[end].index : short.length;
+  return short.slice(begin, finish).replace(/^[\s:·–—\-]+|[\s:·–—\-]+$/gu, '') || name;
 }
 
 export function fragranceFormat({ name, kind, size_ml }) {
@@ -142,6 +162,16 @@ export function hasWearOnDate(wears, fragranceId, date) {
   return wears.some(entry => entry.fragranceId === fragranceId && entry.date === date);
 }
 
+export function validSprays(value) {
+  return Number.isSafeInteger(value) && value >= MIN_SPRAYS && value <= MAX_SPRAYS;
+}
+
+export function appendWear(state, entry) {
+  if (entry.quickLoggedAt && state.wears.some(wear => wear.fragranceId === entry.fragranceId && wear.date === entry.date &&
+    wear.quickLoggedAt && Math.abs(wear.quickLoggedAt - entry.quickLoggedAt) < QUICK_WEAR_WINDOW)) return null;
+  return { ...state, wears: [entry, ...state.wears] };
+}
+
 export function groupWearsByDate(wears) {
   const groups = new Map();
   for (const entry of wears) {
@@ -166,6 +196,7 @@ export function normalizeWears(input) {
     ids.add(id);
     return {
       id, fragranceId, name: clean(entry.name), house: clean(entry.house), date: entry.date,
+      ...(Number.isSafeInteger(entry.quickLoggedAt) && entry.quickLoggedAt > 0 ? { quickLoggedAt: entry.quickLoggedAt } : {}),
       ...(entry.format ? { format: fragranceFormat(entry.format) } : {}),
       occasion: OCCASIONS.includes(entry.occasion) ? entry.occasion : 'Casual',
       sprays: Number.isSafeInteger(entry.sprays) && entry.sprays >= 0 ? entry.sprays : null,
@@ -200,6 +231,15 @@ export function recordSkip(skips, fragrance) {
     count: Math.min(Number.MAX_SAFE_INTEGER, (previous?.count ?? 0) + 1),
   };
   return previous ? skips.map(item => item === previous ? entry : item) : [...skips, entry];
+}
+
+export function mergeSkips(current, earlier) {
+  const byFragrance = new Map(current.map(item => [item.fragranceId, item]));
+  for (const item of earlier) {
+    const recent = byFragrance.get(item.fragranceId);
+    byFragrance.set(item.fragranceId, recent ? { ...recent, count: Math.min(Number.MAX_SAFE_INTEGER, recent.count + item.count) } : item);
+  }
+  return [...byFragrance.values()];
 }
 
 export function normalizeBackup(input) {

@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import {
   DEFAULT_CITY, OCCASIONS, backfillWearFormats, displayName, formatLabel, fragranceFormat, fragranceKey, fragranceLabel,
   STORAGE_KEY, groupWearsByDate, hasWearOnDate, loadState, normalizeBackup, normalizeCollection, recordSkip, updateSavedState,
+  shelfCount, validSprays, appendWear, QUICK_WEAR_WINDOW, mergeSkips,
 } from '../data.js';
-import { summarizeWears } from '../insights.js';
+import { summarizeWears, wearStatsByVessel } from '../insights.js';
 import { projectionTier, recommend, replacePick, selectPicks } from '../picks.js';
 import { findCities, reverseGeocodeCity } from '../weather.js';
 
@@ -109,6 +110,10 @@ const bottle = grisCharnel.find(item => item.size_ml === 100);
 assert.equal(fragranceLabel(decant), 'Gris Charnel · BDK Parfums · 1 ml decant');
 assert.equal(fragranceLabel(bottle), 'Gris Charnel EDP · BDK Parfums · 100 ml bottle');
 assert.equal(formatLabel({ name: 'Example (7.5ml Travel Spray)' }), '7.5 ml travel spray');
+assert.equal(shelfCount(collection), '133 vessels · 126 fragrances');
+assert.equal(displayName({ name: 'EX NIHILO — Ex Nihilo Blue Talisman EDP (7.5ml Travel Spray)', house: 'Ex Nihilo' }), 'Blue Talisman EDP');
+assert.equal(displayName({ name: 'Talisman Extrait Welton x Chris Collins', house: 'Welton x Chris Collins' }), 'Talisman Extrait');
+assert.equal(displayName({ name: 'Bleu de Chanel EDP', house: 'Chanel' }), 'Bleu de Chanel EDP');
 const oldWear = { id: 'legacy', fragranceId: decant.id, name: decant.name, house: decant.house,
   date: '2026-12-25', occasion: 'Office', rating: null, note: '' };
 const bottleWear = { ...oldWear, id: 'bottle', fragranceId: bottle.id, name: bottle.name,
@@ -145,6 +150,9 @@ assert.ok(hasWearOnDate(sameDay, bottle.id, '2026-12-25'));
 assert.ok(hasWearOnDate(sameDay, decant.id, '2026-12-25'));
 assert.ok(!hasWearOnDate(sameDay, decant.id, '2026-12-24'));
 assert.ok(hasWearOnDate(sameDay.filter(item => item.id !== 'second'), bottle.id, '2026-12-25'));
+assert.deepEqual([0, 1, 20, 21, 1.5].map(validSprays), [false, true, true, false, false]);
+assert.equal(wearStatsByVessel(sameDay).get(bottle.id).ratingTotal, 8);
+assert.equal(wearStatsByVessel(sameDay).get(bottle.id).ratingCount, 2);
 const wearStats = summarizeWears(grisCharnel, sameDay, '2026-12-25');
 assert.equal(wearStats.totalWears, 4);
 assert.equal(wearStats.mostWorn[0].count, 4);
@@ -178,6 +186,17 @@ try {
   assert.deepEqual(loadState().state.wears.map(entry => entry.id), ['decant', 'first']);
   assert.equal(loadState().state.skips[0].count, 1);
   assert.equal(writeLocks, 3);
+  const quickFirst = { ...bottleWear, id: 'quick-first', quickLoggedAt: 10000 };
+  const quickDouble = { ...quickFirst, id: 'quick-double', quickLoggedAt: 10120 };
+  const secondVessel = { ...decantWear, id: 'quick-decant', quickLoggedAt: 10150 };
+  const later = { ...quickFirst, id: 'quick-later', quickLoggedAt: 10000 + QUICK_WEAR_WINDOW + 1 };
+  const [firstSaved, duplicate, distinct] = await Promise.all([quickFirst, quickDouble, secondVessel]
+    .map(entry => updateSavedState(current => appendWear(current, entry))));
+  assert.ok(firstSaved && distinct);
+  assert.equal(duplicate, null);
+  assert.ok(await updateSavedState(current => appendWear(current, later)));
+  assert.deepEqual(loadState().state.wears.slice(0, 3).map(entry => entry.id), ['quick-later', 'quick-decant', 'quick-first']);
+  assert.equal(mergeSkips(loadState().state.skips, restored.skips)[0].count, 4);
 } finally {
   for (const [name, descriptor] of browserGlobals) {
     if (descriptor) Object.defineProperty(globalThis, name, descriptor);
@@ -185,6 +204,7 @@ try {
   }
 }
 console.log('Verified simultaneous wear and skip updates read the latest saved data.');
+console.log('Verified rapid-repeat protection, later rewears, independent vessels, and skip undo merging.');
 
 const originalFetch = globalThis.fetch;
 const deviceCoordinates = { latitude: 43.45164, longitude: -80.49251 };

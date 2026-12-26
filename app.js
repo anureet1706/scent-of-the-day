@@ -1,12 +1,13 @@
 import {
   OCCASIONS, SEASONS, KINDS, DEFAULT_CITY, STORAGE_KEY, dateKey, displayName, fragranceKey, loadState, updateSavedState,
   normalizeCollection, normalizeBackup, recordSkip, fragranceFormat, formatLabel,
-  fragranceLabel, backfillWearFormats, dateIsValid, hasWearOnDate, groupWearsByDate,
+  fragranceLabel, backfillWearFormats, dateIsValid, hasWearOnDate, groupWearsByDate, shelfCount,
+  MIN_SPRAYS, MAX_SPRAYS, validSprays, appendWear, mergeSkips,
 } from './data.js';
 import { recommend, replacePick, selectPicks } from './picks.js';
 import { contextCaption, interpretInstruction } from './search-intent.js';
 import { fetchJSON, findCities, getForecast, reverseGeocodeCity } from './weather.js';
-import { summarizeWears } from './insights.js';
+import { summarizeWears, wearStatsByVessel } from './insights.js';
 
 const view = document.querySelector('#view');
 const modal = document.querySelector('#modal');
@@ -26,8 +27,11 @@ let instruction = null;
 let draft = '';
 const dismissedIntents = new Set();
 let toastTimer;
+let clearedSkips = null;
 let page = 'today';
 const filters = { search: '', house: '', kind: '', season: '', occasion: '' };
+const collectionSorts = ['Brand', 'Name', 'Size', 'Last worn', 'Rating'];
+let collectionSort = collectionSorts[0];
 
 const e = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -72,9 +76,9 @@ function artwork(fragrance) {
   const notes = fragrance.notes.join(' ');
   const tone = /iris|powder|rose|musk/i.test(notes) ? ' soft' : /tea|citrus|fig|salt|juniper/i.test(notes) ? ' cool' : '';
   const icon = '<span class="scent-symbol" aria-hidden="true">✧</span>';
-  if (!fragrance.photo_url) return '<span class="scent-icon' + tone + '">' + icon + '</span>';
-  return '<span class="scent-icon has-photo' + tone + '"><img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' +
-    e(fragrance.photo_url) + '" alt="' + e(title(fragrance)) + '">' + icon.replace(' aria-hidden', ' hidden aria-hidden') + '</span>';
+  const photo = fragrance.photo_url ? '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' +
+    e(fragrance.photo_url) + '" alt="">' : '';
+  return '<span class="scent-icon' + tone + '" aria-hidden="true">' + icon + photo + '</span>';
 }
 
 function fragranceMetadata(fragrance) {
@@ -233,7 +237,7 @@ function renderPicks({ shuffle = false, replace = false, skippedButton = null } 
   }
   renderPickAlternatives(result);
   view.querySelector('#shelf-caption').innerHTML = (state.collection === null ? 'Bundled shelf' : 'Imported shelf') +
-    ' · ' + owned().length + ' owned <span aria-hidden="true">·</span> <button class="text-button" data-import>Import collection</button>';
+    ' · ' + shelfCount(owned()) + ' <span aria-hidden="true">·</span> <button class="text-button" data-import>Import collection</button>';
 }
 
 async function skipPick(button) {
@@ -271,15 +275,18 @@ async function refreshWeather() {
 function renderCollection() {
   const houses = [...new Set(owned().map(item => item.house))].sort((a, b) => a.localeCompare(b));
   const otherKinds = [...new Set(owned().map(item => item.kind).filter(kind => kind && !KINDS.includes(kind)))];
-  view.innerHTML = pageHead('Collection', 'Browse the fragrances you own.') +
+  if (!houses.includes(filters.house)) filters.house = '';
+  if (![...KINDS, ...otherKinds].includes(filters.kind)) filters.kind = '';
+  view.innerHTML = pageHead('Collection', shelfCount(owned())) +
     '<div class="section-head"><p class="muted">' + (state.collection === null ? 'Bundled shelf' : 'Imported shelf') +
     '</p><button class="button" data-import>Import collection</button></div>' +
     '<div class="panel filters"><label class="wide">Search<input type="search" data-filter="search" placeholder="Name, house or note" value="' +
-    e(filters.search) + '"></label><label>House<select data-filter="house">' + options(houses, filters.house, 'All') +
+    e(filters.search) + '"></label><label>Brand<select data-filter="house">' + options(houses, filters.house, 'All') +
     '</select></label><label>Kind<select data-filter="kind">' + options(KINDS.concat(otherKinds), filters.kind, 'All') +
     '</select></label><label>Season<select data-filter="season">' + options(SEASONS, filters.season, 'All') +
     '</select></label><label>Occasion<select data-filter="occasion">' + options(OCCASIONS, filters.occasion, 'All') +
-    '</select></label></div><p id="collection-count" class="muted" aria-live="polite"></p>' +
+    '</select></label><label>Sort by<select data-collection-sort>' + options(collectionSorts, collectionSort) + '</select></label></div>' +
+    '<p id="collection-count" class="muted" aria-live="polite"></p>' +
     '<div id="collection-results" class="collection-grid"></div>';
   renderCollectionResults();
 }
@@ -290,19 +297,37 @@ function renderCollectionResults() {
     (!query || [title(item), ...item.notes].some(value => value.toLowerCase().includes(query))) &&
     (!filters.house || item.house === filters.house) && (!filters.kind || item.kind === filters.kind) &&
     (!filters.season || item.seasons.includes(filters.season) || item.seasons.includes('All seasons')) &&
-    (!filters.occasion || item.occasions.includes(filters.occasion)))
-    .sort((a, b) => title(a).localeCompare(title(b)));
-  view.querySelector('#collection-count').textContent = results.length + ' of ' + owned().length + ' owned fragrances';
+    (!filters.occasion || item.occasions.includes(filters.occasion)));
+  const history = ['Last worn', 'Rating'].includes(collectionSort) ? wearStatsByVessel(state.wears) : null;
+  const rating = item => {
+    const stats = history.get(item.id);
+    return stats?.ratingCount ? stats.ratingTotal / stats.ratingCount : 0;
+  };
+  const comparators = {
+    Name: (a, b) => displayName(a).localeCompare(displayName(b)),
+    Size: (a, b) => (b.size_ml ?? 0) - (a.size_ml ?? 0),
+    'Last worn': (a, b) => (history.get(b.id)?.last ?? '').localeCompare(history.get(a.id)?.last ?? ''),
+    Rating: (a, b) => rating(b) - rating(a),
+  };
+  const compare = comparators[collectionSort];
+  results.sort((a, b) => (compare?.(a, b) ?? 0) || title(a).localeCompare(title(b)));
+  const hasFilters = Object.values(filters).some(Boolean);
+  const resultCount = view.querySelector('#collection-count');
+  resultCount.hidden = !hasFilters;
+  resultCount.textContent = 'Matching ' + shelfCount(results);
   view.querySelector('#collection-results').innerHTML = results.length ? results.map(item => {
     const fields = fragranceMetadata(item);
     const profile = [formatLabel(item), fields.Longevity,
       fields.Projection ? fields.Projection + ' projection' : '', fields['Scent family']].filter(Boolean).join(' · ');
-    return '<article class="collection-card">' + (item.photo_url ? artwork(item) : '') + '<div><p class="eyebrow">' + e(item.house) +
-      '</p><h3>' + e(displayName(item)) + '</h3></div><p class="tag">' + e(profile) +
-      '</p><p class="reason">' + e(fields.Notes) + '</p><p class="tag">' +
-      e([fields.Seasons, fields.Occasions].filter(Boolean).join(' · ')) + '</p>' +
+    return '<article class="collection-card"><button type="button" class="collection-detail" data-details="' + e(item.id) +
+      '" aria-haspopup="dialog" aria-label="' + e('Details for ' + fragranceLabel(item)) + '">' + artwork(item) +
+      '<span class="eyebrow">' + e(item.house) + '</span><span class="collection-name">' + e(displayName(item)) +
+      '</span><span class="tag">' + e(profile) + '</span><span class="reason">' + e(fields.Notes) + '</span><span class="tag">' +
+      e([fields.Seasons, fields.Occasions].filter(Boolean).join(' · ')) + '</span></button>' +
       wearButton(item) + '</article>';
-  }).join('') : shelfMessage('No owned fragrances match these filters.');
+  }).join('') : hasFilters && owned().length ? '<div class="empty"><p>No vessels match these filters.</p>' +
+    '<button type="button" class="button" data-clear-filters>Clear filters</button></div>' :
+    shelfMessage('No owned vessels on this shelf.');
 }
 
 function openModal(heading, content) {
@@ -404,10 +429,11 @@ async function importFile(form) {
       instruction = null;
       draft = '';
       dismissedIntents.clear();
+      clearedSkips = null;
     }
     render();
     if (backup) refreshWeather();
-    toast(backup ? 'Backup restored.' : imported.length + ' owned fragrances imported.');
+    toast(backup ? 'Backup restored.' : 'Imported ' + shelfCount(imported) + '.');
   } catch (error) {
     output.textContent = error instanceof SyntaxError ? 'This file is not valid JSON.' : error.message;
   } finally {
@@ -468,9 +494,18 @@ function wearEntry(entry) {
   const details = [entry.occasion, sprays, entry.rating ? '★ ' + entry.rating + '/5' : ''].filter(Boolean).join(' · ');
   return '<article class="entry"><div><h3>' + e(displayName(entry)) + '</h3><p class="muted">' +
     e(entry.house + ' · ' + formatLabel(entry)) + '</p><p class="muted">' + e(details) +
-    '</p>' + (entry.note ? '<p>' + e(entry.note) + '</p>' : '') + '</div><div class="actions">' +
+    '</p>' + wearNote(entry.note) + '</div><div class="actions">' +
     '<button class="button" data-edit="' + e(entry.id) + '">Edit</button>' +
     '<button class="button" data-delete="' + e(entry.id) + '">Delete</button></div></article>';
+}
+
+function wearNote(note) {
+  if (!note) return '';
+  if (note.length <= 110 && note.split('\n').length < 3) return '<p>' + e(note) + '</p>';
+  const preview = note.replace(/\s+/g, ' ').slice(0, 104).trim();
+  return '<details class="wear-note"><summary><span class="wear-note-preview">' + e(preview) + '… </span>' +
+    '<span class="wear-note-more">Read full note</span><span class="wear-note-less">Hide full note</span></summary>' +
+    '<p>' + e(note) + '</p></details>';
 }
 
 function wearDefaults() {
@@ -479,18 +514,25 @@ function wearDefaults() {
   return { date: today(), occasion: context.occasion, sprays: null, rating: null, note: '' };
 }
 
-function logWear(id) {
-  const fragrance = owned().find(item => item.id === id);
-  if (fragrance) addWear(fragrance, wearDefaults(), true);
+async function logWear(button) {
+  const fragrance = owned().find(item => item.id === button.dataset.wear);
+  if (!fragrance || button.disabled) return;
+  button.disabled = true;
+  try {
+    await addWear(fragrance, wearDefaults(), true);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function addWear(fragrance, fields, quick = false) {
   const entry = {
     id: Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join(''),
     fragranceId: fragrance.id, name: fragrance.name, house: fragrance.house, format: fragranceFormat(fragrance),
+    ...(quick ? { quickLoggedAt: Date.now() } : {}),
     ...fields,
   };
-  if (!await persist(current => ({ ...current, wears: [entry, ...current.wears] }))) return;
+  if (!await persist(current => appendWear(current, entry))) return;
   if (modal.open) modal.close();
   refreshWearView(fragrance.id);
   toast('Logged ' + fragranceLabel(fragrance) + '.', quick ? entry.id : undefined);
@@ -545,12 +587,15 @@ function openWearForm(fragrance, entry) {
   const fields = entry ?? wearDefaults();
   const target = entry ? 'data-id' : 'data-fragrance';
   const id = entry ? entry.id : fragrance.id;
+  const legacySprays = fields.sprays != null && !validSprays(fields.sprays) ? fields.sprays : null;
   openModal(entry ? 'Edit wear' : 'Log a wear', '<form class="stack" id="wear-form" ' + target + '="' + e(id) + '"><p>' +
     e(fragranceLabel(fragrance)) + '</p><label>Date<input type="date" name="date" required max="' +
     today() + '" value="' + e(fields.date) + '"></label><label>Occasion<select name="occasion">' +
     options(OCCASIONS, fields.occasion) + '</select></label>' +
-    '<label>Sprays<input type="number" name="sprays" min="0" step="1" inputmode="numeric" placeholder="Optional" value="' +
-    e(fields.sprays ?? '') + '"></label><label>Rating<select name="rating">' +
+    '<label>Sprays<input type="number" name="sprays" min="' + MIN_SPRAYS + '" max="' + MAX_SPRAYS +
+    '" step="1" inputmode="numeric" placeholder="Optional" value="' + e(legacySprays === null ? fields.sprays ?? '' : '') + '"></label>' +
+    (legacySprays === null ? '' : '<p class="muted">Previously logged ' + legacySprays + ' sprays. Enter 1–20 to update that count.</p>') +
+    '<label>Rating<select name="rating">' +
     options(['1', '2', '3', '4', '5'], fields.rating ? String(fields.rating) : '', 'No rating') +
     '</select></label><label>Notes<textarea name="note" maxlength="400" rows="3">' + e(fields.note) +
     '</textarea></label><p class="form-status" role="status"></p><div class="actions">' +
@@ -568,8 +613,8 @@ async function saveWear(form) {
     return;
   }
   const count = sprays.value === '' ? null : sprays.valueAsNumber;
-  if (count !== null && (!Number.isSafeInteger(count) || count < 0)) {
-    status.textContent = 'Enter a whole number of sprays or leave it blank.';
+  if (count !== null && !validSprays(count)) {
+    status.textContent = 'Enter 1–20 sprays or leave it blank.';
     return;
   }
   const fields = { date: date.value, occasion: occasion.value, sprays: count, rating: Number(rating.value) || null, note: note.value.trim() };
@@ -587,7 +632,8 @@ async function saveWear(form) {
     const saved = await persist(current => {
       entry = current.wears.find(item => item.id === id);
       if (!entry) return null;
-      return { ...current, wears: current.wears.map(item => item.id === id ? { ...item, ...fields } : item) };
+      const sprays = fields.sprays === null && !validSprays(entry.sprays) ? entry.sprays : fields.sprays;
+      return { ...current, wears: current.wears.map(item => item.id === id ? { ...item, ...fields, sprays } : item) };
     });
     if (!saved) {
       if (!entry) status.textContent = 'This wear is no longer in your log.';
@@ -623,6 +669,38 @@ function statsList(items, empty) {
     '<p class="muted">' + e(empty) + '</p>';
 }
 
+async function clearSkipHistory(button) {
+  button.disabled = true;
+  let removed;
+  const saved = await persist(current => {
+    if (!current.skips.length) return null;
+    removed = current.skips;
+    return { ...current, skips: [] };
+  });
+  button.disabled = false;
+  if (!saved) return;
+  clearedSkips = mergeSkips(removed, clearedSkips ?? []);
+  resetPicks();
+  render();
+  view.querySelector('[data-undo-skips]')?.focus();
+}
+
+async function undoSkipHistory(button) {
+  if (!clearedSkips) return;
+  const earlier = clearedSkips;
+  clearedSkips = null;
+  button.disabled = true;
+  const saved = await persist(current => ({ ...current, skips: mergeSkips(current.skips, earlier) }));
+  button.disabled = false;
+  if (!saved) {
+    clearedSkips = earlier;
+    return;
+  }
+  resetPicks();
+  render();
+  view.querySelector('[data-clear-skips]')?.focus();
+}
+
 function neglectedShelf(items) {
   return items.length ? '<ul class="stat-list neglected-list">' + items.map(({ days, formats }) => {
     const fragrance = formats[0];
@@ -653,7 +731,7 @@ function renderInsights() {
       '<span class="day' + (day.logged ? ' logged' : '') + (day.today ? ' today' : '') + '" title="' +
       e(formatDate(day.date) + (day.logged ? ' · Wore a fragrance' : ' · No wear logged')) + '"' +
       (day.today ? ' aria-current="date"' : '') + '>' + Number(day.date.slice(-2)) + '</span>').join('') + '</div>';
-  view.innerHTML = pageHead('Insights', stats.totalWears + (stats.totalWears === 1 ? ' total wear' : ' total wears')) +
+  view.innerHTML = pageHead('Insights', stats.totalWears + (stats.totalWears === 1 ? ' total wear' : ' total wears') + ' · ' + shelfCount(collection)) +
     '<div class="insight-grid"><section class="panel"><h2>Wear calendar</h2><p class="muted">' + stats.streak +
     (stats.streak === 1 ? ' day in your current streak' : ' days in your current streak') + '</p>' + calendar +
     '<p class="shelf-caption">Gold dates have a logged wear.</p></section>' +
@@ -664,9 +742,11 @@ function renderInsights() {
     statsList(stats.byOccasion.map(([occasion, count]) => [occasion, String(count)]), '') + '</section>' +
     '<section class="panel"><h2>Neglected shelf</h2><p class="muted">Last worn 60 or more days ago.</p>' +
     neglectedShelf(stats.neglected) +
-    (stats.never.length ? '<details><summary>' + stats.never.length + ' never logged</summary>' +
+    (stats.never.length ? '<details><summary>' + stats.never.length + ' fragrances never logged</summary>' +
       statsList(stats.never.map(name => [name, '']), '') + '</details>' : '') + '</section>' +
     '<section class="panel"><h2>Skipped picks</h2>' +
+    (skipped.length ? '<button type="button" class="button skip-history-action" data-clear-skips>Clear skip history</button>' : '') +
+    (clearedSkips ? '<button type="button" class="button skip-history-action" data-undo-skips>Undo clear</button>' : '') +
     statsList(skipped.map(entry => {
       const formats = new Set(formatsByProfile.get(entry.fragranceId));
       if (entry.format) formats.add(formatLabel(entry));
@@ -705,6 +785,11 @@ document.addEventListener('click', async event => {
     (view.querySelector('[data-dismiss-intent]') ?? view.querySelector('#picks-title')).focus({ preventScroll: true });
   }
   if (button.hasAttribute('data-details')) fragranceDetails(button.dataset.details);
+  if (button.hasAttribute('data-clear-filters')) {
+    Object.keys(filters).forEach(key => { filters[key] = ''; });
+    renderCollection();
+    view.querySelector('[data-filter="search"]').focus();
+  }
   if (button.hasAttribute('data-retry-shelf')) loadShelf();
   if (button.hasAttribute('data-import')) importDialog();
   if (button.hasAttribute('data-restore')) importDialog(true);
@@ -720,7 +805,9 @@ document.addEventListener('click', async event => {
   if (button.hasAttribute('data-undo-wear')) removeWear(button.dataset.undoWear, true);
   if (button.hasAttribute('data-delete')) confirmDelete(button.dataset.delete);
   if (button.hasAttribute('data-confirm-delete')) removeWear(button.dataset.confirmDelete);
-  if (button.hasAttribute('data-wear')) logWear(button.dataset.wear);
+  if (button.hasAttribute('data-wear')) logWear(button);
+  if (button.hasAttribute('data-clear-skips')) clearSkipHistory(button);
+  if (button.hasAttribute('data-undo-skips')) undoSkipHistory(button);
   if (button.hasAttribute('data-occasion')) {
     const occasion = button.dataset.occasion;
     if (!await persist(current => ({ ...current, settings: { ...current.settings, occasion, occasionIsExplicit: true } }))) return;
@@ -748,12 +835,18 @@ document.addEventListener('submit', event => {
   if (form.id === 'wear-form') saveWear(form);
 });
 
-document.addEventListener('error', event => {
-  if (event.target instanceof HTMLImageElement && event.target.parentElement?.matches('.scent-icon')) {
-    event.target.parentElement.classList.remove('has-photo');
-    event.target.nextElementSibling.hidden = false;
-    event.target.remove();
+document.addEventListener('load', async event => {
+  const image = event.target;
+  if (!(image instanceof HTMLImageElement) || !image.parentElement?.matches('.scent-icon')) return;
+  try {
+    if (image.decode) await image.decode();
+    if (image.naturalWidth) image.parentElement?.classList.add('has-photo');
+  } catch {
+    image.remove();
   }
+}, true);
+document.addEventListener('error', event => {
+  if (event.target instanceof HTMLImageElement && event.target.parentElement?.matches('.scent-icon')) event.target.remove();
 }, true);
 
 document.addEventListener('input', event => {
@@ -762,6 +855,10 @@ document.addEventListener('input', event => {
   if (field.id === 'wear-search') renderWearSearch(field.value);
   if (field.dataset.filter) {
     filters[field.dataset.filter] = field.value;
+    renderCollectionResults();
+  }
+  if (field.hasAttribute('data-collection-sort')) {
+    collectionSort = field.value;
     renderCollectionResults();
   }
 });

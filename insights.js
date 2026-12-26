@@ -4,17 +4,28 @@ const DAY = 86400000;
 const stamp = date => Date.parse(date + 'T00:00:00Z');
 const fromStamp = time => new Date(time).toISOString().slice(0, 10);
 
-export function summarizeWears(collection, wears, today) {
-  const todayTime = stamp(today);
-  const loggedDays = new Set(wears.map(entry => entry.date));
+export function wearStatsByVessel(wears) {
   const byItem = new Map();
-  const byOccasion = new Map(OCCASIONS.map(occasion => [occasion, 0]));
-  for (const entry of backfillWearFormats(wears, collection)) {
-    const summary = byItem.get(entry.fragranceId) ?? { fragrance: entry, count: 0, last: '', formats: new Set() };
+  for (const entry of wears) {
+    const summary = byItem.get(entry.fragranceId) ?? { fragrance: entry, count: 0, last: '', ratingTotal: 0, ratingCount: 0, formats: new Set() };
     summary.count += 1;
+    if (entry.rating != null) {
+      summary.ratingTotal += entry.rating;
+      summary.ratingCount += 1;
+    }
     summary.formats.add(formatLabel(entry));
     if (entry.date > summary.last) summary.last = entry.date;
     byItem.set(entry.fragranceId, summary);
+  }
+  return byItem;
+}
+
+export function summarizeWears(collection, wears, today) {
+  const todayTime = stamp(today);
+  const loggedDays = new Set(wears.map(entry => entry.date));
+  const byItem = wearStatsByVessel(backfillWearFormats(wears, collection));
+  const byOccasion = new Map(OCCASIONS.map(occasion => [occasion, 0]));
+  for (const entry of wears) {
     byOccasion.set(entry.occasion, (byOccasion.get(entry.occasion) ?? 0) + 1);
   }
 

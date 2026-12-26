@@ -21,9 +21,9 @@ To open it on a phone connected to the same trusted Wi-Fi, set `HOST=0.0.0.0` fo
 ## Everyday use
 
 - **Today** lets you choose an occasion or search by plan, notes, scent family, performance or similarity. Try “vanilla but not too sweet” or “summer beach vacation.” Remove a search chip to rerun the picks without that criterion. Tap a fragrance name or photo for details, **Not this one** to replace that pick, or **Wore today** to log it. The weather pill opens location search, device location and a one-tap reset to Sherwood Park.
-- **Wear log** lets you select a fragrance and set the date, occasion, sprays, rating and notes before saving. The date defaults to today and can be changed to any past date when logging or editing. Each wear gets its own entry, including repeat wears of the same fragrance on the same day. The log groups entries by date, newest first. Search brings recently worn formats to the top. A quick log offers **Undo** and **Add details**.
+- **Wear log** lets you select a fragrance and set the date, occasion, optional spray count (1–20), rating and notes before saving. The date defaults to today and can be changed to any past date when logging or editing. Each wear gets its own entry, including repeat wears of the same fragrance on the same day. Quick logging blocks a rapid second tap on the same vessel for three seconds. The log groups entries by date, newest first. Long notes can be expanded. Search brings previously worn formats to the top. A quick log offers **Undo** and **Add details**.
 - **Insights** counts every wear for totals, most-worn fragrances and occasions. The calendar and streak count a date once when it has a wear. Open details or log an exact format directly from **Neglected shelf**, which shows fragrances last worn at least 60 days ago. Insights also shows never logged fragrances and skip counts. After three skips, a fragrance ranks lower when evaluating otherwise suitable picks.
-- **Collection** supports search across names, houses and notes, plus house, format, season and occasion filters.
+- **Collection** shows both physical vessels and unique fragrances. Search by name, brand or note, filter by brand, kind, season or occasion, or sort by brand, name, size, last worn or rating. Size, last worn and rating sort highest or latest first. Tap a card to see its details.
 
 ## Data and backups
 
@@ -57,7 +57,7 @@ The review relies on official brand pages and Parfumo. Fragrantica blocked direc
 
 For future changes intended for GitHub, start from a fresh checkout of the repository. The initial workspace retains the original local commits. The GitHub connection recreated their file trees and commit messages on `main` with different commit IDs.
 
-After changing a browser JavaScript module, run `node scripts/build-release.mjs` and commit the new release directory and `index.html` with the source edits. `node scripts/build-release.mjs --check` verifies that the selected release matches the source. Keep earlier release directories available for cached pages.
+After changing a browser JavaScript module or the stylesheet, run `node scripts/build-release.mjs` and commit the generated changes with the source edits. The stylesheet URL changes when its contents change. `node scripts/build-release.mjs --check` verifies that the selected release matches the source. Keep earlier release directories available for cached pages.
 
 The wear log, skips, forecast location and imported shelf are saved in localStorage for the browser profile and exact address you visit. They stay on that device until you transfer a **Settings → Export JSON** backup. **Import backup** replaces the current browser data. Wear dates follow the device calendar.
 
