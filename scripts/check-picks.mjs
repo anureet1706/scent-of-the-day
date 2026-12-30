@@ -171,6 +171,8 @@ assert.equal(personal.wears[2].compliments, undefined);
 assert.deepEqual(fragranceDossier(bottle, grisCharnel, personal.wears), {
   count: 3, last: '2026-12-25', ratingTotal: 8, ratingCount: 2, compliments: 3, complimentEntries: 2,
 });
+assert.equal(summarizeWears(grisCharnel, personal.wears, '2026-12-25').totalCompliments, 3);
+assert.equal(summarizeWears(grisCharnel, personal.wears, '2026-12-25').mostComplimented[0].count, 3);
 assert.equal(normalizeCollection([{ ...bottle, remaining_ml: 0 }])[0].remaining_ml, 0);
 assert.deepEqual([-1, 0, 99, 100, null].map(validCompliments), [false, true, true, false, false]);
 assert.equal(personal.lastBackup, '2026-11-25');

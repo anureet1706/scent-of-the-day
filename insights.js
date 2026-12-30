@@ -53,21 +53,27 @@ export function summarizeWears(collection, wears, today) {
     const key = fragranceKey(item);
     const wear = byItem.get(item.id);
     const summary = byFragrance.get(key) ?? {
-      fragrance: item, count: 0, last: '', shelfFormats: new Set(), formats: new Set(), inventory: [],
+      fragrance: item, count: 0, last: '', compliments: 0, shelfFormats: new Set(), formats: new Set(), inventory: [],
     };
     summary.shelfFormats.add(formatLabel(item));
     summary.inventory.push(item);
     summary.count += wear?.count ?? 0;
     if (wear) {
+      summary.compliments += wear.compliments;
       for (const format of wear.formats) summary.formats.add(format);
       if (wear.last > summary.last) summary.last = wear.last;
     }
     byFragrance.set(key, summary);
   }
-  const mostWorn = [...byFragrance.values(), ...[...byItem].filter(([id]) => !ownedIDs.has(id)).map(([, entry]) => entry)]
+  const summaries = [...byFragrance.values(), ...[...byItem].filter(([id]) => !ownedIDs.has(id)).map(([, entry]) => entry)];
+  const mostWorn = summaries
     .filter(entry => entry.count > 0)
     .map(({ fragrance, formats, count, last }) => ({ name: fragranceLabel(fragrance, formats), count, last }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const mostComplimented = summaries.filter(entry => entry.compliments > 0)
+    .map(({ fragrance, formats, compliments }) => ({ name: fragranceLabel(fragrance, formats), count: compliments }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const totalCompliments = mostComplimented.reduce((sum, entry) => sum + entry.count, 0);
 
   const neglected = [...byFragrance.values()].flatMap(entry => {
     if (!entry.last) return [];
@@ -87,5 +93,5 @@ export function summarizeWears(collection, wears, today) {
     const date = fromStamp(todayTime + (index - 21 - weekday) * DAY);
     return { date, logged: loggedDays.has(date), today: date === today, future: date > today };
   });
-  return { totalWears: wears.length, mostWorn, neglected, never, byOccasion: [...byOccasion], streak, calendar };
+  return { totalWears: wears.length, totalCompliments, mostComplimented, mostWorn, neglected, never, byOccasion: [...byOccasion], streak, calendar };
 }

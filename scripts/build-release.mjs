@@ -8,6 +8,7 @@ const readText = async path => (await readFile(new URL(path, root), 'utf8')).rep
 const sources = await Promise.all(modules.map(readText));
 const hash = createHash('sha256');
 for (const [index, name] of modules.entries()) hash.update(name + '\0' + sources[index] + '\0');
+hash.update(await readText('data/collection.json'));
 const version = hash.digest('hex').slice(0, 16);
 const release = 'releases/' + version + '/';
 

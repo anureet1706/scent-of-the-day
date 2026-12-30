@@ -126,6 +126,8 @@ label > input, label > select, label > textarea { margin-top: 4px; }
 .filters label, form label { font-size: .86rem; }
 .collection-card, .entry { padding: 14px; }
 .collection-card { display: grid; gap: 12px; align-content: start; }
+.collection-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.collection-tools > :not([hidden]) { margin-bottom: 10px; }
 .collection-detail { display: grid; gap: 7px; text-align: left; color: inherit; background: none; border: 0; padding: 0; border-radius: 7px; overflow-wrap: anywhere; }
 .collection-detail:hover .collection-name { text-decoration: underline; text-underline-offset: 3px; }
 .collection-detail > .scent-icon { width: 100%; height: 112px; font-size: 2.1rem; }
@@ -194,7 +196,9 @@ dialog::backdrop { background: #080404be; }
 .neglected-format > span { flex: 1 0 85px; text-align: left; }
 .neglected-format .button { min-height: 40px; padding: 5px 9px; }
 .form-status { color: var(--gold); font-size: .83rem; }
+[aria-invalid="true"] { border-color: var(--gold); }
 @media (max-width: 699px) {
+  .collection-sort { grid-column: 1 / -1; }
   .brand { min-height: 50px; }
   main { padding-top: 12px; }
   .hero { min-height: 0; padding: 10px 12px; border-radius: 13px; background-position: center, 76% 59%; }
