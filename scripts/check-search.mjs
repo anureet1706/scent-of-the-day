@@ -102,11 +102,11 @@ assert.deepEqual(removed.context.avoid, ['floral']);
 assert.equal(removed.context.projectionCeiling, 'moderate');
 assert.ok(removed.ranked.some(({ fragrance }) => scentProfile(fragrance).sweet.signal));
 assert.equal(search('', rememberedFamily).context.fallback, true);
-assert.equal(search('workout').context.projectionCeiling, 'moderate');
+assert.equal(search('workout').context.projectionCeiling, 'soft');
 assert.ok(search('workout').context.softPreference);
 assert.deepEqual(search('gym').context.want, ['fresh']);
 assert.equal(search('interview').context.occasion, 'Office');
-assert.equal(search('interview').context.projectionCeiling, 'moderate');
+assert.equal(search('interview').context.projectionCeiling, 'soft');
 assert.ok(search('interview').context.softPreference);
 assert.equal(search('evening').context.occasion, 'Evening out');
 assert.equal(search('rainy cozy at home').context.comfort, true);
@@ -120,7 +120,8 @@ for (const query of ['office safe', 'family dinner indoor', 'gym']) {
   const { context, ranked } = search(query, rememberedFamily);
   assert.ok(context.softPreference);
   assert.equal(ranked.slice(0, 3).length, 3);
-  assert.deepEqual(ranked.slice(0, 3).map(pick => pick.projection), ['soft', 'moderate', 'moderate']);
+  assert.equal(ranked[0].projection, 'soft');
+  assert.ok(ranked.slice(0, 3).every(pick => pick.projection === 'soft' || pick.projection === 'moderate'));
 }
 for (const query of ['leather jacket biker vibe', 'citrus but high longevity']) {
   const { context, ranked } = search(query, rememberedFamily);

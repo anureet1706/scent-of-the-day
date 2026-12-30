@@ -2,6 +2,7 @@ import { dateKey, fragranceKey } from './data.js';
 import { conceptProfile, interpretInstruction, scentProfile } from './search-intent.js';
 
 const projectionRanks = { unknown: 0, soft: 1, moderate: 2, strong: 3 };
+const softScoreLimit = 6.3;
 
 export function projectionTier(fragrance) {
   const label = (fragrance.projection ?? '').toLowerCase().replace(/[_-]+/g, ' ');
@@ -11,7 +12,7 @@ export function projectionTier(fragrance) {
   else if (/\b(soft|low|light|weak|intimate|skin scent)\b/.test(label)) reported = 1;
   const score = fragrance.projection_score;
   const measured = Number.isFinite(score) && score >= 0 && score <= 10
-    ? (score < 5.5 ? 1 : score < 7.3 ? 2 : 3) : 0;
+    ? (score < softScoreLimit ? 1 : score < 7.3 ? 2 : 3) : 0;
   return Object.keys(projectionRanks)[Math.max(reported, measured)];
 }
 
@@ -74,9 +75,33 @@ function weatherReason(fragrance, profile, weather, warm) {
   return '';
 }
 
+const planReasons = {
+  casino: 'Dressed-up choice with presence for a casino crowd', poker: 'Dressed-up scent with presence for poker night',
+  wedding: 'Polished choice for a formal wedding', interview: 'Discreet and professional for an interview',
+  firstDate: 'Noticeable at a first date’s close range', dateNight: 'A noticeable trail for date night',
+  funeral: 'Restrained projection for a respectful funeral', hospital: 'Restrained projection for a hospital visit',
+  mosque: 'Restrained projection for a mosque visit', temple: 'Restrained projection for a temple visit',
+  meeting: 'Polished choice for a client meeting', presentation: 'Professional projection for a presentation',
+  sexy: 'Warm character for an intimate evening', newYear: 'Festive presence for New Year’s Eve',
+  christmas: 'Warm festive character for Christmas dinner', movie: 'Cozy profile for movie night', bar: 'A social evening pick for drinks with friends',
+  brunch: 'Fresh daytime character for brunch', picnic: 'Fresh character for an outdoor picnic',
+  barbecue: 'Fresh and sturdy for an outdoor barbecue', camping: 'Fresh woods or aromatics for camping',
+  gym: 'Soft projection for the gym', running: 'Fresh character and restrained projection for running', hiking: 'Fresh trail for hiking outdoors',
+  drive: 'Moderate projection for a long drive', roadTrip: 'Moderate projection for a shared car on a road trip',
+  redEye: 'A restrained trail for a red-eye flight', clubbing: 'Strong projection for clubbing',
+  snowstorm: 'Warm character for a winter snowstorm',
+};
+
 function describePick(candidate, context, weather) {
   const { fragrance, profile, projection, longevity, matches, similarity, occasionFit, eveningFit, warm, beach, serene } = candidate;
-  const request = [];
+  const request = context.plans.filter(plan => !candidate.advisoryOnly || !['mosque', 'temple', 'funeral', 'hospital', 'gym', 'redEye', 'interview'].includes(plan))
+    .map(plan => planReasons[plan]).filter(Boolean);
+  if (context.fallback) request.push(context.occasion + ' fallback');
+  if (context.plans.includes('compliments')) {
+    request.push(candidate.compliments ? candidate.compliments + ' compliments recorded in your wear log' :
+      Number.isFinite(fragrance.scent_rating) ? 'Crowd-pleasing pick with a ' + fragrance.scent_rating + '/10 community scent rating' :
+      'Crowd-pleasing profile with a noticeable trail');
+  }
   if (similarity?.score > 0) {
     const shared = similarity.shared.length ? similarity.shared : similarity.accords;
     request.push('Shares ' + describe(shared) + ' with ' + context.reference.label);
@@ -101,9 +126,10 @@ function describePick(candidate, context, weather) {
     const resins = serene.notes.filter(note => incenseNotes.test(note));
     request.push('Serene character from ' + describe(unique([...resins, ...serene.notes])));
   }
-  if (context.strong && projection === 'strong') request.push('Strong projection to stand out');
+  if (context.strong && projection === 'strong' && !context.plans.includes('clubbing')) request.push('Strong projection to stand out');
   if ((context.softPreference || context.projectionCeiling === 'soft') && projection === 'soft') {
-    request.push(context.close ? 'Soft projection for close quarters' : 'Soft projection as requested');
+    request.push(context.occasions.includes('Flight') ? 'Soft projection for the flight' :
+      context.close ? 'Soft projection for close quarters' : 'Soft projection as requested');
   }
   if (context.softPreference && projection === 'moderate' && !candidate.nearMiss) {
     const lower = Number.isFinite(fragrance.projection_score) && fragrance.projection_score <= 6.4;
@@ -111,8 +137,9 @@ function describePick(candidate, context, weather) {
     if (occasionFit && context.occasion === 'Office') request.push('Office-tagged');
   }
   if (context.long && longevity.long) request.push('Long-lasting (' + longevity.label + ')');
-  else if (context.long && context.flightConnection && longevity.label !== 'Unknown') request.push('Longevity ' + longevity.label + ' (below the long-wear target)');
+  else if (context.long && longevity.label !== 'Unknown') request.push('Longevity ' + longevity.label + ' (below the long-wear target)');
   if (context.flightConnection && eveningFit) request.push('Tagged for an evening out');
+  if (occasionFit && context.occasion === 'Date' && context.plans.length) request.push('Date-tagged');
   if (context.avoid.length) request.push('No ' + context.avoid.join(' or ') + ' markers in its listed profile');
   if (context.less.includes('sweet') && matches.includes('vanilla') && !candidate.sweetness) {
     request.push('no additional sweet notes or sweet family tag');
@@ -124,7 +151,20 @@ function describePick(candidate, context, weather) {
       request.push(lift.length ? 'Office-tagged with an evening lift from ' + describe(lift) : 'Tagged for the office');
     } else if (eveningFit) request.push('Evening-tagged with projection within the office limit');
   }
-  if (context.comfort && warm.length) request.push('Warm ' + describe(warm) + ' for a cozy plan');
+  if (context.fresher) {
+    const fresh = unique([...profile.citrus.notes, ...profile.fresh.notes, ...profile.aquatic.notes]);
+    request.push('A fresher alternative with ' + (describe(fresh) || 'a fresh accord'));
+  }
+  if (context.clean && (profile.fresh.signal || profile.musk.signal)) {
+    request.push('Clean character from ' + (describe(unique([...profile.fresh.notes, ...profile.musk.notes])) || 'fresh accords'));
+  }
+  if (context.comfort && warm.length) request.push('Warm ' + describe(warm) + (context.plans.length ? '' : ' for a cozy plan'));
+  if (context.outdoors && !context.plans.length) request.push('An outdoor pick with ' + (describe(fragrance.notes) || 'a verified scent profile'));
+  if (context.weather === 'rain') request.push('Fresh, green or aquatic character for rain');
+  if (context.season && !context.beach && !context.plans.includes('snowstorm')) {
+    request.push(fragrance.seasons.includes(context.season) ? 'Tagged for ' + context.season.toLowerCase() :
+      context.season === 'Winter' && warm.length ? 'Warm notes for a winter plan' : 'Fits your ' + context.season.toLowerCase() + ' plan');
+  }
   if (!request.length && occasionFit) request.push('Tagged for ' + namesForSetting[context.occasion]);
   if (!request.length && context.formal && fragrance.notes.some(note => polishedNotes.test(note))) {
     request.push('Polished notes for a formal setting');
@@ -149,27 +189,47 @@ function evaluate(fragrance, profile, projection, longevity, context, weather, r
   const wantsVanilla = context.want.includes('vanilla');
   const sweetness = Number(profile.sweet.family) * 2 + profile.sweet.notes.filter(note =>
     !wantsVanilla || !profile.vanilla.notes.includes(note)).length;
-  let score = occasionFit ? 32 : 0;
+  const car = context.plans.some(plan => plan === 'drive' || plan === 'roadTrip');
+  let score = occasionFit ? (car ? 17 : 32) : 0;
   score += secondaryFit * (context.flightConnection ? 5 : 19);
   score += matches.reduce((total, term) => total + profile[term].prominence * 3 + Math.min(profile[term].notes.length, 4) * 3, 0);
   score += similarity?.score ?? 0;
   if (beach) score += 16 * Math.min(beach.notes.length, 4) + (beach.family ? 28 : 0);
   if (serene) score += Math.min(serene.notes.length, 4) * 6 + (serene.notes.some(note => incenseNotes.test(note)) ? 32 : 0);
+  if (context.clean) score += (profile.fresh.signal ? 18 : 0) + (profile.musk.signal ? 10 : 0) - bold.length * 6;
+  if (context.fresher || context.weather === 'rain') {
+    score += profile.fresh.prominence * 2 + profile.citrus.prominence + profile.aquatic.prominence * 2 - warm.length * 5;
+  }
+  if (context.plans.some(plan => ['camping', 'barbecue', 'hiking'].includes(plan))) {
+    score += profile.woody.prominence * 3 + profile.fresh.prominence - profile.floral.prominence;
+  }
+  if (context.plans.includes('camping')) score += fragrance.notes.filter(note => /\b(balsam|pine|fir|smoke|cedar(?:wood)?|juniper|incense)\b/i.test(note)).length * 8;
+  if (context.plans.includes('barbecue')) score += profile.citrus.prominence;
+  if (context.plans.some(plan => plan === 'casino' || plan === 'poker')) {
+    score += Math.min(polished.length, 3) * 6 - Math.max(0, (fragrance.projection_score ?? 7.5) - 7.8) * 20;
+  }
+  if (car && Number.isFinite(fragrance.projection_score)) score += (7.3 - fragrance.projection_score) * 22;
+  if (context.plans.some(plan => ['firstDate', 'dateNight', 'sexy'].includes(plan))) {
+    score += Math.min(warm.length, 3) * 5 + Math.min(polished.length, 3) * 3;
+  }
   if (context.occasion === 'Office' && context.occasions.includes('Evening out')) {
     score += Math.min(polished.length + bold.length, 4) * 4 + (occasionFit ? 10 : 0) + (eveningFit ? 8 : 0);
   } else if (context.formal) score += Math.min(polished.length, 3) * 4 + (eveningFit ? 5 : 0);
   if (context.comfort) score += Math.min(warm.length, 5) * 9 + (profile.amber.signal || profile.gourmand.signal ? 8 : 0);
   if (context.long) {
     if (context.flightConnection) score += 18 * Math.max(0, (longevity.score ?? (longevity.long ? 8 : 0)) - 5) + (longevity.long ? 9 : 0);
-    else score += (longevity.score ?? 8) * 5;
+    else score += (longevity.score ?? (longevity.long ? 8 : 0)) * 5 + (longevity.long ? 18 : 0);
   }
   if (context.less.includes('sweet')) score -= sweetness * 10;
   for (const term of context.less.filter(term => term !== 'sweet')) {
     score -= Number(profile[term].family) * 13 + profile[term].notes.length * 6;
   }
-  if (context.softPreference && projection === 'soft') score += context.flightConnection ? 15 : 48;
-  if (context.softPreference && projection === 'moderate' && Number.isFinite(fragrance.projection_score)) {
-    score += Math.max(0, 7.3 - fragrance.projection_score) * (context.flightConnection ? 27 : 12);
+  if (context.flightConnection && (projection === 'soft' || projection === 'moderate')) {
+    const sillage = fragrance.projection_score ?? (projection === 'soft' ? 6 : 7.2);
+    score += Math.max(0, 7.3 - sillage) * 26;
+  } else if (context.softPreference && projection === 'soft') score += 48;
+  else if (context.softPreference && projection === 'moderate' && Number.isFinite(fragrance.projection_score)) {
+    score += Math.max(0, 7.3 - fragrance.projection_score) * 12;
   }
   if (context.occasion === 'Flight') {
     score += (profile.fresh.signal ? 7 : 0) + (longevity.long ? 5 : 0);
@@ -198,12 +258,7 @@ function projectionLimit(context, candidate) {
   if (!context.projectionCeiling) return '';
   if (candidate.projection === 'unknown') return 'unverified';
   if (projectionRanks[candidate.projection] <= projectionRanks[context.projectionCeiling]) return '';
-  if (context.projectionCeiling === 'soft' && candidate.projection === 'moderate') {
-    const office = candidate.fragrance.occasions.includes('Office');
-    const rating = candidate.fragrance.projection_score;
-    if (rating != null && rating <= 6.2) return office ? 'Slightly stronger, but office-tagged' : 'Slightly stronger than soft';
-    return office ? 'Moderate projection, but office-tagged' : 'Moderate projection, above your soft limit';
-  }
+  if (context.projectionCeiling === 'soft' && candidate.projection === 'moderate') return 'Not recommended here · Moderate projection';
   return 'over limit';
 }
 
@@ -215,6 +270,14 @@ export function recommend({ collection, selectedOccasion, instruction = null, we
   const conditions = weatherFit(context, weather, date.getMonth());
   const recent = lastWearByProfile(collection, wears, date);
   const demoted = new Set(skips.filter(entry => entry.count >= 3).map(entry => entry.fragranceId));
+  const compliments = new Map();
+  if (context.plans.includes('compliments')) {
+    const profilesById = new Map(collection.map(item => [item.id, fragranceKey(item)]));
+    for (const wear of wears) {
+      const profile = profilesById.get(wear.fragranceId);
+      if (profile && wear.compliments > 0) compliments.set(profile, (compliments.get(profile) ?? 0) + wear.compliments);
+    }
+  }
   const reference = context.reference && {
     notes: new Set(context.reference.fragrance.notes.map(noteKey)), profile: scentProfile(context.reference.fragrance),
   };
@@ -227,19 +290,28 @@ export function recommend({ collection, selectedOccasion, instruction = null, we
     if (context.avoid.length && (!hasProfile || context.avoid.some(term => profile[term].signal))) continue;
     const candidate = evaluate(fragrance, profile, projectionTier(fragrance), longevityInfo(fragrance.longevity), context, conditions, reference);
     if (reference && candidate.similarity.score === 0) continue;
+    if (context.fresher && ![profile.fresh, profile.citrus, profile.aquatic].some(accord => accord.notes.length || accord.family)) continue;
+    if (context.plans.some(plan => plan === 'barbecue' || plan === 'camping') && profile.floral.family) continue;
+    if (context.projectionFloor && projectionRanks[candidate.projection] < projectionRanks[context.projectionFloor]) continue;
     const projectionBreach = projectionLimit(context, candidate);
     if (projectionBreach === 'unverified' || projectionBreach === 'over limit') continue;
-    const longevityBreach = context.long && !context.flightConnection && !candidate.longevity.long;
+    const longevityBreach = context.strictLong && !context.flightConnection && !candidate.longevity.long;
     if (longevityBreach && (projectionBreach || candidate.longevity.score < 7 || candidate.longevity.score === null)) continue;
     candidate.nearMiss = projectionBreach || (longevityBreach ? candidate.longevity.label + ' longevity, below your 8/10 minimum' : '');
-    candidate.missDistance = projectionBreach ? (fragrance.projection_score ?? 7.3) - 5.5 :
+    candidate.advisoryOnly = Boolean(projectionBreach);
+    candidate.missDistance = projectionBreach ? Math.max(0, (fragrance.projection_score ?? 7.3) - softScoreLimit) :
       longevityBreach ? 8 - candidate.longevity.score : 0;
     candidate.score -= recent.has(key) ? 15 - recent.get(key) : 0;
+    if (context.plans.includes('compliments')) {
+      candidate.compliments = compliments.get(key) ?? 0;
+      candidate.score += Math.min(candidate.compliments, 20) * 10 + (fragrance.scent_rating ?? 0) * 7;
+    }
     candidate.demoted = demoted.has(key);
     candidates.push(candidate);
   }
 
   candidates.sort((a, b) => Number(Boolean(a.nearMiss)) - Number(Boolean(b.nearMiss)) ||
+    Number(Boolean(b.beach?.family || b.beach?.notes.length)) - Number(Boolean(a.beach?.family || a.beach?.notes.length)) ||
     b.matches.length - a.matches.length ||
     (context.softPreference && !context.flightConnection ? (projectionRanks[a.projection] || 4) - (projectionRanks[b.projection] || 4) : 0) ||
     (context.strong ? Number(b.projection === 'strong') - Number(a.projection === 'strong') : 0) ||
@@ -263,6 +335,7 @@ export function selectPicks(ranked, previous = [], seen = new Set()) {
   if (!previous.length) return ranked.slice(0, 3);
   const prior = new Set(previous.map(pick => fragranceKey(pick.fragrance)));
   const alternatives = ranked.filter(pick => !prior.has(fragranceKey(pick.fragrance)));
+  if (!alternatives.length) return previous.slice(1).concat(previous[0]);
   const shortlist = alternatives.slice(0, 12);
   const unseen = shortlist.filter(pick => !seen.has(fragranceKey(pick.fragrance)));
   const chosen = unseen.length >= 3 ? unseen.slice(0, 3) : shortlist.slice(0, 3);
