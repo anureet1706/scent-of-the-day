@@ -102,6 +102,7 @@ function noteLayers(value) {
 function photoURL(value) {
   const raw = clean(value);
   if (!raw) return null;
+  if (/^\.\/assets\/[a-z0-9-]+\.(?:jpg|png|webp)$/i.test(raw)) return raw;
   try {
     const url = new URL(raw, 'http://local.invalid/');
     if (raw.startsWith('/') && !raw.startsWith('//') && url.hostname === 'local.invalid') return raw;
@@ -141,6 +142,7 @@ export function normalizeCollection(input) {
       projection_score: Number.isFinite(record.projection_score) && record.projection_score >= 0 && record.projection_score <= 10
         ? record.projection_score : null,
       scent_family: clean(record.scent_family),
+      ...(Number.isFinite(record.scent_rating) && record.scent_rating > 0 && record.scent_rating <= 10 ? { scent_rating: record.scent_rating } : {}),
       notes: key(record.notes) === 'unknown' ? [] : noteList(record.notes),
       ...(layers ? { note_layers: layers } : {}),
       photo_url: photoURL(record.photo_url),

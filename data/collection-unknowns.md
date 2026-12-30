@@ -6,8 +6,8 @@
 | --- | ---: | ---: |
 | seasons | 42 | 91 |
 | occasions | 37 | 96 |
-| longevity | 106 | 27 |
-| projection | 106 | 27 |
+| longevity | 107 | 26 |
+| projection | 107 | 26 |
 | scent_family | 111 | 22 |
 | notes | 118 | 15 |
 | photo_url | 105 | 28 |
@@ -81,7 +81,7 @@
 | 81 | Maison Asrar | Maison Asrar Legacy | seasons, occasions |
 | 83 | Maison Francis Kurkdjian | BR540 EDP | seasons, occasions |
 | 84 | Maison Francis Kurkdjian | MFK Gentle Fluidity Gold | seasons, occasions |
-| 85 | Maison Francis Kurkdjian | Oud Satin Mood | seasons, occasions, longevity, projection, scent_family, notes, photo_url |
+| 85 | Maison Francis Kurkdjian | Oud Satin Mood | seasons, occasions, scent_family, notes, photo_url |
 | 86 | Maison IRFÉ | My Britain Lord & Lady | seasons, occasions, longevity, projection |
 | 88 | Mancera | Mancera Cedrat Boise Intense | seasons, occasions |
 | 89 | Mancera | Mancera French Riviera | occasions |

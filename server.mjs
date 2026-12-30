@@ -14,6 +14,8 @@ const staticFiles = new Map([
   ['/insights.js', ['insights.js', 'text/javascript; charset=utf-8']],
   ['/data/collection.json', ['data/collection.json', 'application/json']],
   ['/assets/amber.jpg', ['assets/amber.jpg', 'image/jpeg']],
+  ['/assets/vanille-havane.jpg', ['assets/vanille-havane.jpg', 'image/jpeg']],
+  ['/assets/ombre-leather.png', ['assets/ombre-leather.png', 'image/png']],
 ]);
 
 createServer(async (request, response) => {
